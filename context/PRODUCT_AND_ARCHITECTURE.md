@@ -1,0 +1,47 @@
+# Product and architecture context
+
+## Product
+
+The LCC Off-Campus Opportunity Tracker helps students discover internships and full-time roles, understand how a listing fits their profile, save opportunities, and track application progress. LCC administrators review incoming source records and maintain the opportunity catalogue.
+
+The main student journey is:
+
+1. Review matched roles and the reasons behind eligibility and score.
+2. Browse or open a role, save it, and visit the employer's application page.
+3. Track status and notes in the application tracker.
+
+The main admin journey is:
+
+1. Review source observations and duplicate or incomplete warnings.
+2. Approve, reject, link, or draft a normalized opportunity.
+3. Manage published opportunities and simulated source configurations.
+
+## Routes and UI
+
+- `/student` — student dashboard, matches, application activity, and upcoming listing deadlines.
+- `/opportunities` and `/opportunities/:id` — catalogue and role details.
+- `/saved`, `/applications`, `/profile` — saved roles, application statuses/notes, and student profile.
+- `/admin` — review, publishing, source, and expiry summaries.
+- `/admin/review`, `/admin/opportunities`, `/admin/sources` — admin workflows.
+
+`src/main.tsx` currently owns route conditions, app-level state, and the page layouts. It uses React Router. The student and admin workspaces share the application shell but have role-specific navigation.
+
+## Data and persistence
+
+- `src/lib/data.ts` defines seeded students, opportunities, source records, and matching/fingerprint helpers.
+- `src/lib/repository.ts` reads demo state from browser local storage.
+- Saves, profile changes, application statuses/notes, admin edits, source states, and review decisions persist only in this browser.
+- Source ingestion and URL import are deterministic simulations. No third-party provider is fetched or scraped.
+- The Supabase migration under `supabase/migrations/` is a backend starting point. The current UI does not connect to it, and the role switch is not authentication or authorization.
+- Seeded listings and summary values are demonstration data, not live opportunities or outcome claims.
+
+## Design direction
+
+The chosen direction is a clean white dashboard inspired by the supplied reference: compact fixed header, role-specific left sidebar, one dominant workflow, useful horizontal opportunity cards, and a contextual deadline rail. Use blue for interaction and selection. Keep borders light, typography sans-serif, and decorative effects restrained. Do not adopt the reference's green theme because the user explicitly prefers blue.
+
+## Styling architecture
+
+- `src/style.css` provides the original baseline and component rules.
+- `src/redesign.css` applies the shared LCC visual system and responsive refinements.
+- Prefer editing existing tokens and selectors over creating a competing styling system.
+
