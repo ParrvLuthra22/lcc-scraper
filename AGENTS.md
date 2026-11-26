@@ -14,6 +14,7 @@
 - Inspect the route, component, and data flow before editing. Preserve business behavior when changing presentation.
 - The current application entry, route conditions, and most page composition live in `src/main.tsx`. Seed data and matching are in `src/lib/data.ts`; local persistence is in `src/lib/repository.ts`.
 - `src/style.css` contains the base system and `src/redesign.css` contains product-level visual refinements. Reuse the existing CSS approach and tokens; avoid adding another styling framework or one-off overrides without a clear need.
+- Use the CSS `corner-shape: squircle` treatment for rounded UI corners throughout the landing page, login screen, student workspace, and admin workspace. Keep the shared rule centralized in `src/redesign.css`, preserve each component's existing `border-radius` as the fallback in browsers without support, and keep intentionally circular elements (such as avatars and status dots) circular. Do not introduce new round-corner styles for UI elements without applying the shared squircle rule.
 - `lucide-react` is already installed. Keep one icon family and do not use emoji as the primary navigation icon system.
 - Do not add fabricated testimonials, user counts, statistics, or backend capabilities.
 - Keep semantic HTML, keyboard operation, visible focus, readable contrast, reduced-motion support, and small-screen layouts in scope.

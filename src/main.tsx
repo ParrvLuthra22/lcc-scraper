@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, useLocation, useNavigate } from "react-router-dom";
+import { BrowserRouter, Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity,
   AlertTriangle,
@@ -72,6 +72,9 @@ function App() {
   const [role, setRole] = useState<"student" | "admin">(
     load("lcc-role", "student"),
   );
+  const [demoSession, setDemoSession] = useState(
+    load("lcc-demo-session", false),
+  );
   const [studentId, setStudentId] = useState(load("lcc-student", "s1"));
   const [students, setStudents] = useState<Student[]>(
     load("lcc-students", seedStudents),
@@ -136,8 +139,16 @@ function App() {
   const path = loc.pathname;
   const catalogView = new URLSearchParams(loc.search).get("view") || "all";
   useEffect(() => {
-    if (path === "/") {
-      nav(role === "student" ? "/student" : "/admin", { replace: true });
+    const publicPage = path === "/" || path === "/login";
+    document.documentElement.classList.toggle("public-page", publicPage);
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute("content", publicPage ? "#05070b" : "#ffffff");
+    if (publicPage) {
+      return;
+    }
+    if (!demoSession) {
+      nav("/", { replace: true });
       return;
     }
     const routeRole = path.startsWith("/admin") ? "admin" : "student";
@@ -145,7 +156,7 @@ function App() {
       setRole(routeRole);
       localStorage.setItem("lcc-role", JSON.stringify(routeRole));
     }
-  }, [path, role, nav]);
+  }, [path, role, nav, demoSession]);
   const persist = (key: string, val: unknown) =>
     localStorage.setItem("lcc-" + key, JSON.stringify(val));
   const notify = (m: string) => {
@@ -157,6 +168,34 @@ function App() {
     setRole(r);
     persist("role", r);
     nav(r === "student" ? "/student" : "/admin");
+  };
+  const signIn = (nextRole: "student" | "admin", nextStudentId: string) => {
+    setRole(nextRole);
+    setStudentId(nextStudentId);
+    persist("role", nextRole);
+    persist("student", nextStudentId);
+    persist("demo-session", true);
+    setDemoSession(true);
+    if (nextRole === "student") {
+      setSaved(
+        load(
+          `lcc-saved-${nextStudentId}`,
+          nextStudentId === "s1" ? ["job-1", "job-6"] : [],
+        ),
+      );
+      setApps(
+        load(
+          `lcc-apps-${nextStudentId}`,
+          nextStudentId === "s1" ? demoApps : {},
+        ),
+      );
+    }
+    nav(nextRole === "student" ? "/student" : "/admin");
+  };
+  const signOut = () => {
+    localStorage.removeItem("lcc-demo-session");
+    setDemoSession(false);
+    nav("/");
   };
   const updateStudent = (s: Student) => {
     const next = students.map((x) => (x.id === s.id ? s : x));
@@ -426,6 +465,10 @@ function App() {
     notify("Draft opportunity created");
   }
   const review = records.find((x) => x.id === reviewId);
+  if (path === "/") return <LandingPage />;
+  if (path === "/login") {
+    return <DemoLogin students={students} onSignIn={signIn} />;
+  }
   return (
     <div className={`app min-h-screen ${role === "admin" ? "admin-shell" : "student-shell"}`}>
       <aside className="sidebar">
@@ -583,6 +626,10 @@ function App() {
               </select>
               <ChevronDown />
             </div>
+            <button className="sign-out" onClick={signOut}>
+              <LogOut aria-hidden="true" />
+              <span>Sign out</span>
+            </button>
           </div>
         </header>
         <div className="content">
@@ -1975,6 +2022,270 @@ function App() {
     </div>
   );
 }
+function LandingPage() {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const closeMenu = () => setMenuOpen(false);
+  useEffect(() => {
+    const video = videoRef.current;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (!video) return;
+    const syncPlayback = () => {
+      if (reduceMotion.matches) {
+        video.pause();
+        return;
+      }
+      void video.play().catch(() => {
+        // Keep the CSS background visible if browser policy blocks autoplay.
+      });
+    };
+    syncPlayback();
+    reduceMotion.addEventListener("change", syncPlayback);
+    return () => {
+      reduceMotion.removeEventListener("change", syncPlayback);
+      video.pause();
+    };
+  }, []);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeMenu();
+    };
+    const closeOnDesktop = () => {
+      if (window.innerWidth > 760) closeMenu();
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    window.addEventListener("resize", closeOnDesktop);
+    return () => {
+      window.removeEventListener("keydown", closeOnEscape);
+      window.removeEventListener("resize", closeOnDesktop);
+    };
+  }, [menuOpen]);
+  return (
+    <div className={`public-shell landing-shell${menuOpen ? " menu-open" : ""}`}>
+      <video
+        ref={videoRef}
+        className="landing-background-video"
+        autoPlay
+        muted
+        loop
+        playsInline
+        preload="auto"
+        aria-hidden="true"
+        tabIndex={-1}
+      >
+        <source src="/hero-video-boomerang.mp4" type="video/mp4" />
+      </video>
+      <header className="public-header">
+        <Link className="public-logo" to="/" aria-label="LCC Opportunity Tracker home">
+          <span className="public-logo-mark">L</span>
+          <span>LCC <small>OPPORTUNITY TRACKER</small></span>
+        </Link>
+        <nav className="public-nav" aria-label="Main navigation">
+          <Link to="/login?workspace=student">For students</Link>
+          <Link to="/login?workspace=admin">For administrators</Link>
+          <Link to="/login?workspace=student">How matching works</Link>
+        </nav>
+        <Link className="public-header-cta" to="/login">
+          Enter workspace <ArrowRight aria-hidden="true" />
+        </Link>
+        <button
+          className="public-menu-toggle"
+          type="button"
+          aria-label={menuOpen ? "Close menu" : "Open menu"}
+          aria-controls="public-navigation"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((open) => !open)}
+        >
+          <span />
+          <span />
+          <span />
+        </button>
+        <div
+          className="public-menu-backdrop"
+          onClick={closeMenu}
+          aria-hidden="true"
+        />
+        <nav
+          id="public-navigation"
+          className="public-mobile-nav"
+          aria-label="Mobile navigation"
+          aria-hidden={!menuOpen}
+        >
+          <Link to="/login?workspace=student" onClick={closeMenu}>For students</Link>
+          <Link to="/login?workspace=admin" onClick={closeMenu}>For administrators</Link>
+          <Link to="/login?workspace=student" onClick={closeMenu}>How matching works</Link>
+        </nav>
+      </header>
+      <main className="public-hero" id="top">
+        <div className="public-hero-copy">
+          <div className="public-badge">
+            <Sparkles aria-hidden="true" />
+            Off-campus opportunities, organized
+          </div>
+          <h1>
+            Find your next role with <em>more clarity.</em>
+          </h1>
+          <p className="public-lede">
+            Explore roles that fit your profile, understand why they match, and
+            keep every application in one place.
+          </p>
+          <div className="public-actions">
+            <Link className="public-button public-button-solid" to="/login?workspace=student">
+              Open student workspace <ArrowRight aria-hidden="true" />
+            </Link>
+            <Link className="public-button public-button-glass" to="/login?workspace=admin">
+              LCC administrator
+            </Link>
+          </div>
+        </div>
+      </main>
+      <footer className="public-highlights" aria-label="Workspace features">
+        <div className="public-highlight">
+          <BriefcaseBusiness aria-hidden="true" />
+          <span>Profile-based role matches</span>
+        </div>
+        <div className="public-highlight">
+          <ShieldCheck aria-hidden="true" />
+          <span>Source details for each listing</span>
+        </div>
+        <div className="public-highlight">
+          <Activity aria-hidden="true" />
+          <span>One place to track applications</span>
+        </div>
+      </footer>
+      <p className="public-demo-note">Prototype experience · Data stays in this browser</p>
+    </div>
+  );
+}
+
+function DemoLogin({
+  students,
+  onSignIn,
+}: {
+  students: Student[];
+  onSignIn: (role: "student" | "admin", studentId: string) => void;
+}) {
+  const location = useLocation();
+  const requestedWorkspace = new URLSearchParams(location.search).get("workspace");
+  const [workspace, setWorkspace] = useState<"student" | "admin">(
+    requestedWorkspace === "admin" ? "admin" : "student",
+  );
+  const [studentId, setStudentId] = useState(students[0]?.id ?? "s1");
+  const activeStudent = students.find((student) => student.id === studentId) ?? students[0];
+  const [email, setEmail] = useState(
+    requestedWorkspace === "admin" ? "admin.demo@lcc.edu" : activeStudent?.email ?? "",
+  );
+  const [password, setPassword] = useState("");
+  function chooseWorkspace(next: "student" | "admin") {
+    setWorkspace(next);
+    setPassword("");
+    setEmail(next === "admin" ? "admin.demo@lcc.edu" : activeStudent?.email ?? "");
+  }
+
+  function chooseStudent(id: string) {
+    setStudentId(id);
+    const student = students.find((item) => item.id === id);
+    if (student) setEmail(student.email);
+  }
+
+  return (
+    <div className="public-shell login-shell">
+      <header className="public-header login-header">
+        <Link className="public-logo" to="/" aria-label="LCC Opportunity Tracker home">
+          <span className="public-logo-mark">L</span>
+          <span>LCC <small>OPPORTUNITY TRACKER</small></span>
+        </Link>
+        <Link className="login-back" to="/">
+          <ChevronRight aria-hidden="true" /> Back to home
+        </Link>
+      </header>
+      <main className="login-main">
+        <section className="login-panel" aria-labelledby="login-heading">
+          <div className="login-panel-mark"><Workflow aria-hidden="true" /></div>
+          <p className="login-eyebrow">LCC OPPORTUNITY TRACKER</p>
+          <h1 id="login-heading">Welcome to your workspace</h1>
+          <p className="login-intro">
+            Choose a demo workspace to continue to the matching dashboard.
+          </p>
+          <div className="workspace-picker" role="group" aria-label="Choose workspace">
+            <button
+              type="button"
+              aria-pressed={workspace === "student"}
+              className={workspace === "student" ? "active" : ""}
+              onClick={() => chooseWorkspace("student")}
+            >
+              Student
+            </button>
+            <button
+              type="button"
+              aria-pressed={workspace === "admin"}
+              className={workspace === "admin" ? "active" : ""}
+              onClick={() => chooseWorkspace("admin")}
+            >
+              LCC administrator
+            </button>
+          </div>
+          <form
+            className="login-form"
+            onSubmit={(event: React.FormEvent<HTMLFormElement>) => {
+              event.preventDefault();
+              onSignIn(workspace, studentId);
+            }}
+          >
+            {workspace === "student" && (
+              <label>
+                Demo student profile
+                <select value={studentId} onChange={(event) => chooseStudent(event.target.value)}>
+                  {students.map((student) => (
+                    <option key={student.id} value={student.id}>
+                      {student.name} · {student.branch}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label>
+              Email address
+              <input
+                type="email"
+                value={workspace === "student" ? activeStudent?.email ?? email : email}
+                onChange={(event) => setEmail(event.target.value)}
+                readOnly={workspace === "student"}
+                autoComplete="username"
+                required
+              />
+            </label>
+            <label>
+              Password
+              <input
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete="current-password"
+                placeholder="Enter any password for this demo"
+                required
+              />
+            </label>
+            <button className="login-submit" type="submit">
+              Continue to {workspace === "student" ? "student" : "admin"} workspace
+              <ArrowRight aria-hidden="true" />
+            </button>
+          </form>
+          <div className="demo-login-notice">
+            <ShieldCheck aria-hidden="true" />
+            <p>
+              Demo sign-in only. Any password works; credentials are not saved.
+              Profile and dashboard changes stay in this browser.
+            </p>
+          </div>
+        </section>
+      </main>
+      <p className="login-footer">Prototype access · No real account is created</p>
+    </div>
+  );
+}
+
 function JobRow({
   item,
   saved,

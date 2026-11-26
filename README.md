@@ -36,4 +36,6 @@ Copy `.env.example` to `.env.local` when wiring the backend. The current UI inte
 
 - [AGENTS.md](AGENTS.md) contains repository-specific product, engineering, and review guidance.
 - [context/](context/) documents the product, architecture, prototype boundaries, and local development commands.
+- [Master data collection specification](context/MASTER_DATA_COLLECTION_SPEC.md) records the target dataset and field definitions.
+- [Proposed ingestion architecture](context/INGESTION_ARCHITECTURE.md) describes how source adapters feed a shared database and admin review queue.
 - [skills/](skills/) bundles the UI design and review references used for this project. The `impeccable` folder includes its helper scripts and reference material.
