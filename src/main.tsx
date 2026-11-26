@@ -1967,14 +1967,20 @@ function App() {
 }
 function LandingPage() {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [flowInView, setFlowInView] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(() =>
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
   const videoRef = useRef<HTMLVideoElement>(null);
+  const flowRef = useRef<HTMLElement>(null);
   const closeMenu = () => setMenuOpen(false);
+
   useEffect(() => {
     const video = videoRef.current;
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
     if (!video) return;
     const syncPlayback = () => {
-      if (reduceMotion.matches) {
+      if (preference.matches) {
         video.pause();
         return;
       }
@@ -1983,12 +1989,39 @@ function LandingPage() {
       });
     };
     syncPlayback();
-    reduceMotion.addEventListener("change", syncPlayback);
+    preference.addEventListener("change", syncPlayback);
     return () => {
-      reduceMotion.removeEventListener("change", syncPlayback);
+      preference.removeEventListener("change", syncPlayback);
       video.pause();
     };
   }, []);
+
+  useEffect(() => {
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const syncPreference = () => setReduceMotion(preference.matches);
+    syncPreference();
+    preference.addEventListener("change", syncPreference);
+    return () => preference.removeEventListener("change", syncPreference);
+  }, []);
+
+  useEffect(() => {
+    const section = flowRef.current;
+    if (!section || reduceMotion) {
+      setFlowInView(false);
+      return;
+    }
+    if (!("IntersectionObserver" in window)) {
+      setFlowInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => setFlowInView(entry.isIntersecting),
+      { threshold: 0.18 },
+    );
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, [reduceMotion]);
+
   useEffect(() => {
     if (!menuOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -2004,100 +2037,182 @@ function LandingPage() {
       window.removeEventListener("resize", closeOnDesktop);
     };
   }, [menuOpen]);
+
   return (
     <div className={`public-shell landing-shell${menuOpen ? " menu-open" : ""}`}>
-      <video
-        ref={videoRef}
-        className="landing-background-video"
-        autoPlay
-        muted
-        loop
-        playsInline
-        preload="auto"
-        aria-hidden="true"
-        tabIndex={-1}
-      >
-        <source src="/hero-video-boomerang.mp4" type="video/mp4" />
-      </video>
-      <header className="public-header">
-        <Link className="public-logo" to="/" aria-label="LCC Opportunity Tracker home">
-          <span className="public-logo-mark">L</span>
-          <span>LCC <small>OPPORTUNITY TRACKER</small></span>
-        </Link>
-        <nav className="public-nav" aria-label="Main navigation">
-          <Link to="/login?workspace=student">For students</Link>
-          <Link to="/login?workspace=admin">For administrators</Link>
-          <Link to="/login?workspace=student">How matching works</Link>
-        </nav>
-        <Link className="public-header-cta" to="/login">
-          Enter workspace <ArrowRight aria-hidden="true" />
-        </Link>
-        <button
-          className="public-menu-toggle"
-          type="button"
-          aria-label={menuOpen ? "Close menu" : "Open menu"}
-          aria-controls="public-navigation"
-          aria-expanded={menuOpen}
-          onClick={() => setMenuOpen((open) => !open)}
-        >
-          <span />
-          <span />
-          <span />
-        </button>
-        <div
-          className="public-menu-backdrop"
-          onClick={closeMenu}
+      <section className="landing-intro" id="top" aria-label="LCC Opportunity Tracker">
+        <video
+          ref={videoRef}
+          className="landing-background-video"
+          autoPlay
+          muted
+          loop
+          playsInline
+          preload="auto"
           aria-hidden="true"
-        />
-        <nav
-          id="public-navigation"
-          className="public-mobile-nav"
-          aria-label="Mobile navigation"
-          aria-hidden={!menuOpen}
+          tabIndex={-1}
         >
-          <Link to="/login?workspace=student" onClick={closeMenu}>For students</Link>
-          <Link to="/login?workspace=admin" onClick={closeMenu}>For administrators</Link>
-          <Link to="/login?workspace=student" onClick={closeMenu}>How matching works</Link>
-        </nav>
-      </header>
-      <main className="public-hero" id="top">
-        <div className="public-hero-copy">
-          <div className="public-badge">
-            <Sparkles aria-hidden="true" />
-            Off-campus opportunities, organized
+          <source src="/hero-video-boomerang.mp4" type="video/mp4" />
+        </video>
+        <header className="public-header">
+          <Link className="public-logo" to="/" aria-label="LCC Opportunity Tracker home">
+            <span className="public-logo-mark">L</span>
+            <span>LCC <small>OPPORTUNITY TRACKER</small></span>
+          </Link>
+          <nav className="public-nav" aria-label="Main navigation">
+            <Link to="/login?workspace=student">For students</Link>
+            <Link to="/login?workspace=admin">For administrators</Link>
+            <a href="#ingestion-flow">How opportunities arrive</a>
+          </nav>
+          <Link className="public-header-cta" to="/login">
+            Enter workspace <ArrowRight aria-hidden="true" />
+          </Link>
+          <button
+            className="public-menu-toggle"
+            type="button"
+            aria-label={menuOpen ? "Close menu" : "Open menu"}
+            aria-controls="public-navigation"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            <span /><span /><span />
+          </button>
+          <div className="public-menu-backdrop" onClick={closeMenu} aria-hidden="true" />
+          <nav
+            id="public-navigation"
+            className="public-mobile-nav"
+            aria-label="Main navigation"
+            aria-hidden={!menuOpen}
+          >
+            <Link to="/login?workspace=student" onClick={closeMenu}>For students</Link>
+            <Link to="/login?workspace=admin" onClick={closeMenu}>For administrators</Link>
+            <a href="#ingestion-flow" onClick={closeMenu}>How opportunities arrive</a>
+          </nav>
+        </header>
+        <main className="public-hero">
+          <div className="public-hero-copy">
+            <div className="public-badge">
+              <Sparkles aria-hidden="true" />
+              Off-campus opportunities, organized
+            </div>
+            <h1>Find your next role with <em>more clarity.</em></h1>
+            <p className="public-lede">
+              Explore roles that fit your profile, understand why they match, and
+              keep every application in one place.
+            </p>
+            <div className="public-actions">
+              <Link className="public-button public-button-solid" to="/login?workspace=student">
+                Open student workspace <ArrowRight aria-hidden="true" />
+              </Link>
+              <Link className="public-button public-button-glass" to="/login?workspace=admin">
+                LCC administrator
+              </Link>
+            </div>
           </div>
-          <h1>
-            Find your next role with <em>more clarity.</em>
-          </h1>
-          <p className="public-lede">
-            Explore roles that fit your profile, understand why they match, and
-            keep every application in one place.
-          </p>
-          <div className="public-actions">
-            <Link className="public-button public-button-solid" to="/login?workspace=student">
-              Open student workspace <ArrowRight aria-hidden="true" />
-            </Link>
-            <Link className="public-button public-button-glass" to="/login?workspace=admin">
-              LCC administrator
+        </main>
+        <footer className="public-highlights" aria-label="Workspace features">
+          <div className="public-highlight">
+            <BriefcaseBusiness aria-hidden="true" />
+            <span>Profile-based role matches</span>
+          </div>
+          <div className="public-highlight">
+            <ShieldCheck aria-hidden="true" />
+            <span>Source details for each listing</span>
+          </div>
+          <div className="public-highlight">
+            <Activity aria-hidden="true" />
+            <span>One place to track applications</span>
+          </div>
+        </footer>
+        <p className="public-demo-note">Prototype experience · Data stays in this browser</p>
+      </section>
+      <section
+        ref={flowRef}
+        className={`ingestion-story${flowInView ? " flow-in-view" : ""}`}
+        id="ingestion-flow"
+        aria-labelledby="ingestion-heading"
+      >
+        <div className="ingestion-story-inner">
+          <div className="ingestion-story-heading">
+            <div>
+              <h2 id="ingestion-heading">From a source listing to a student-ready opportunity.</h2>
+              <p className="ingestion-story-lede">
+                Every opportunity follows a traceable route: collected from an
+                approved source, checked for quality, reviewed, then published
+                with its original application link.
+              </p>
+            </div>
+            <p className="ingestion-architecture-note">
+              <span><ShieldCheck aria-hidden="true" />Source access comes first</span>
+              Publicly visible does not mean approved to collect. Protected
+              marketplaces stay out unless LCC has a licensed feed or written
+              permission.
+            </p>
+          </div>
+          <div className="ingestion-flow" role="group" aria-label="Opportunity ingestion workflow">
+            <svg className="ingestion-flow-rail" viewBox="0 0 1000 70" preserveAspectRatio="none" aria-hidden="true">
+              <path className="flow-rail-base" d="M100 35H900" />
+              <path className="flow-rail-live" d="M100 35H900" />
+              {[100, 300, 500, 700, 900].map((x) => (
+                <circle className="flow-rail-node" cx={x} cy="35" r="5" key={x} />
+              ))}
+              {flowInView && !reduceMotion && (
+                <circle className="flow-packet" r="5">
+                  <animateMotion
+                    dur="12s"
+                    repeatCount="indefinite"
+                    path="M100 35H900"
+                    calcMode="linear"
+                  />
+                </circle>
+              )}
+            </svg>
+            <div className="ingestion-flow-steps">
+              <article className="ingestion-flow-step">
+                <span className="flow-step-node"><Building2 aria-hidden="true" /></span>
+                <span className="flow-step-label">Source</span>
+                <h3>Approved at the source</h3>
+                <p>Employer ATS boards, permitted career pages, and licensed or partner feeds.</p>
+                <span className="flow-step-detail">Greenhouse · Lever · Ashby</span>
+              </article>
+              <article className="ingestion-flow-step">
+                <span className="flow-step-node"><Activity aria-hidden="true" /></span>
+                <span className="flow-step-label">Collect</span>
+                <h3>One adapter per format</h3>
+                <p>Approved APIs, job markup, and sitemaps feed a scheduled worker.</p>
+                <span className="flow-step-detail">Scoped · paced · resumable</span>
+              </article>
+              <article className="ingestion-flow-step">
+                <span className="flow-step-node"><CheckCircle2 aria-hidden="true" /></span>
+                <span className="flow-step-label">Validate</span>
+                <h3>Normalize with evidence</h3>
+                <p>Fields are cleaned and checked; missing information stays unknown.</p>
+                <span className="flow-step-detail">One shared opportunity schema</span>
+              </article>
+              <article className="ingestion-flow-step">
+                <span className="flow-step-node"><ShieldCheck aria-hidden="true" /></span>
+                <span className="flow-step-label">Review</span>
+                <h3>Resolve, then review</h3>
+                <p>Stable IDs prevent repeats. Possible duplicates and conflicts go to an admin.</p>
+                <span className="flow-step-detail">No fuzzy auto-merges</span>
+              </article>
+              <article className="ingestion-flow-step">
+                <span className="flow-step-node"><BriefcaseBusiness aria-hidden="true" /></span>
+                <span className="flow-step-label">Publish</span>
+                <h3>Student-ready listings</h3>
+                <p>Approved records reach the catalogue with provenance and the employer link.</p>
+                <span className="flow-step-detail">Reviewed · traceable · current</span>
+              </article>
+            </div>
+          </div>
+          <div className="ingestion-story-footer">
+            <p><span className="prototype-indicator" />Architecture preview · this prototype uses local fixtures and fetches no external listings.</p>
+            <Link to="/login?workspace=student">
+              Explore the student workspace <ArrowRight aria-hidden="true" />
             </Link>
           </div>
         </div>
-      </main>
-      <footer className="public-highlights" aria-label="Workspace features">
-        <div className="public-highlight">
-          <BriefcaseBusiness aria-hidden="true" />
-          <span>Profile-based role matches</span>
-        </div>
-        <div className="public-highlight">
-          <ShieldCheck aria-hidden="true" />
-          <span>Source details for each listing</span>
-        </div>
-        <div className="public-highlight">
-          <Activity aria-hidden="true" />
-          <span>One place to track applications</span>
-        </div>
-      </footer>
-      <p className="public-demo-note">Prototype experience · Data stays in this browser</p>
+      </section>
     </div>
   );
 }
@@ -3007,8 +3122,13 @@ function Applications({
   );
 }
 
-createRoot(document.getElementById("root")!).render(
+const root = createRoot(document.getElementById("root")!);
+root.render(
   <BrowserRouter>
     <App />
   </BrowserRouter>,
 );
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => root.unmount());
+}

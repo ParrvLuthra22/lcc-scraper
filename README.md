@@ -21,7 +21,7 @@ The prototype stores profile edits, saves, application statuses, source states, 
 - Opportunity browsing, search, job type and eligibility filters, relevance/newest/deadline sorting, details, original employer links, saves and recently/closing catalogue affordances.
 - Private-to-the-demo-account application tracker with status changes and notes.
 - Admin overview, review queue, manual draft creation, approval/rejection/draft actions, opportunity publication toggle/archive, source registry and deterministic demo ingestion.
-- URL canonicalization, exact source identity checks, normalized opportunity fingerprints, duplicate candidate warnings and preservation of individual source observations.
+- URL canonicalization, idempotent source identities, exact normalized URL linking, conservative duplicate review and preservation of source observations.
 - Supabase-ready schema and RLS policies in `supabase/migrations/`.
 
 ## Prototype boundary
@@ -35,7 +35,7 @@ Copy `.env.example` to `.env.local` when wiring the backend. The current UI inte
 ## Project context and agent guidance
 
 - [AGENTS.md](AGENTS.md) contains repository-specific product, engineering, and review guidance.
-- [context/](context/) documents the product, architecture, prototype boundaries, and local development commands.
+- [context/](context/README.md) is the project context manager and index for product, history, landing-page, architecture, data, and development notes.
 - [Master data collection specification](context/MASTER_DATA_COLLECTION_SPEC.md) records the target dataset and field definitions.
-- [Proposed ingestion architecture](context/INGESTION_ARCHITECTURE.md) describes how source adapters feed a shared database and admin review queue.
+- [Ingestion architecture](context/INGESTION_ARCHITECTURE.md) describes the future authorized worker and admin review path; the current app still runs local demo fixtures only.
 - [skills/](skills/) bundles the UI design and review references used for this project. The `impeccable` folder includes its helper scripts and reference material.

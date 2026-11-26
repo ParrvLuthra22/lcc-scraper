@@ -18,6 +18,8 @@ The main admin journey is:
 
 ## Routes and UI
 
+- `/` — public landing page with the LCC introduction and a scrollable, animated architecture preview of the authorized ingestion flow. The page explicitly states that the live app uses local fixtures and does not collect external listings.
+- `/login` — demo workspace selection and sign-in; no real account is created.
 - `/student` — student dashboard, matches, application activity, and upcoming listing deadlines.
 - `/opportunities` and `/opportunities/:id` — catalogue and role details.
 - `/saved`, `/applications`, `/profile` — saved roles, application statuses/notes, and student profile.
@@ -32,6 +34,7 @@ The main admin journey is:
 - `src/lib/repository.ts` reads demo state from browser local storage.
 - Saves, profile changes, application statuses/notes, admin edits, source states, and review decisions persist only in this browser.
 - Source ingestion and URL import are deterministic simulations. No third-party provider is fetched or scraped.
+- The public ingestion diagram describes a future authorized worker and must not be read as evidence that any connector is active.
 - The Supabase migration under `supabase/migrations/` is a backend starting point. The current UI does not connect to it, and the role switch is not authentication or authorization.
 - Seeded listings and summary values are demonstration data, not live opportunities or outcome claims.
 
