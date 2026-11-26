@@ -45,10 +45,7 @@ import {
   students as seedStudents,
   sources,
   canonicalUrl,
-  fingerprint,
-  exactSourceFingerprint,
   sourceSimilarity,
-  sourceFingerprint,
   localDateString,
   type Job,
   type SourceRecord,
@@ -59,6 +56,7 @@ import "./tailwind.css";
 import "./style.css";
 import "./redesign.css";
 import { Button } from "./components/ui/button";
+import { runDemoIngestion } from "./lib/ingestion";
 const load = demoRepository.read;
 const demoApps: Record<string, { status: Status; note: string }> = {
   "job-2": {
@@ -313,75 +311,17 @@ function App() {
   function ingest() {
     setIngesting(true);
     setTimeout(() => {
-      let n = [...records];
-      let added = 0,
-        linked = 0,
-        dupes = 0,
-        invalid = 0,
-        existing = 0;
-      initialRecords.forEach((r) => {
-        if (!enabled.includes(r.source)) return;
-        if (
-          n.some((x) => x.source === r.source && x.externalId === r.externalId)
-        ) {
-          existing++;
-          return;
-        }
-        let similar = jobs.find(
-          (j) => canonicalUrl(j.url) === canonicalUrl(r.url),
-        );
-        if (!similar)
-          similar = jobs.find((j) => exactSourceFingerprint(r.raw, j));
-        if (!similar && r.raw.description && r.raw.type) {
-          const incomingFingerprint = sourceFingerprint(r.raw);
-          similar = jobs.find((j) => fingerprint(j) === incomingFingerprint);
-        }
-        let classification = r.classification;
-        if (similar) {
-          classification = "Canonical URL match";
-          linked++;
-        } else if (
-          r.warnings.some(
-            (x) => x.startsWith("Missing") || x.startsWith("Application URL"),
-          )
-        ) {
-          classification = "Invalid / incomplete";
-          invalid++;
-        } else if (
-          r.raw.title &&
-          jobs.some((j) => {
-            const score = sourceSimilarity(r.raw, j);
-            return (
-              score.score >= 0.6 && score.company >= 0.8 && score.title >= 0.72
-            );
-          })
-        ) {
-          classification = "Potential duplicate";
-          dupes++;
-        } else {
-          classification = "New opportunity";
-          added++;
-        }
-        n.push({
-          ...r,
-          id: `ing-${r.source}-${r.externalId}`,
-          status: similar ? "Linked" : "Pending",
-          classification,
-          warnings:
-            classification === "Potential duplicate"
-              ? [
-                  ...r.warnings,
-                  "Similarity candidate only; title/company are not sufficient to merge separate requisitions.",
-                ]
-              : r.warnings,
-          opportunityId: similar?.id,
-        });
-      });
-      setRecords(n);
-      persist("records", n);
+      const result = runDemoIngestion(
+        records,
+        jobs,
+        enabled,
+        localDateString(),
+      );
+      setRecords(result.records);
+      persist("records", result.records);
       setIngesting(false);
       notify(
-        `Ingestion complete: ${added} new, ${linked} linked, ${dupes} for review, ${invalid} invalid, ${existing} already present`,
+        `Demo ingestion: ${result.received} received, ${result.queued} queued, ${result.linked} exact links, ${result.potentialDuplicates} possible duplicates, ${result.invalid} invalid, ${result.unchanged} unchanged`,
       );
     }, 900);
   }
@@ -1348,8 +1288,8 @@ function App() {
                   <div>
                     <h2>Recent ingestion activity</h2>
                     <p>
-                      Demo runs are deterministic. Existing source identities
-                      are linked on repeat runs.
+                      Fixture only. Runs are idempotent by source and listing
+                      identity; no provider is contacted.
                     </p>
                   </div>
                 </div>
@@ -1358,9 +1298,10 @@ function App() {
                     <Check />
                   </div>
                   <div>
-                    <strong>Simulated demo run</strong>
+                    <strong>Local fixture pipeline</strong>
                     <span>
-                      {records.length} source observations are available for review.
+                      {records.length} source observations are stored locally; new
+                      and changed listings require admin review.
                     </span>
                   </div>
                   <span className="success-label">Demo data</span>
@@ -1725,8 +1666,10 @@ function App() {
                 <p>
                   <strong>Google Jobs discovery is a placeholder.</strong> This
                   prototype does not scrape Google or fetch external listings.
-                  Production integrations must use permitted APIs and respect
-                  provider terms.
+                  Production sources must have an authorized API, written
+                  permission, or a license. Proxy/rendering services do not
+                  override source terms; protected marketplace scraping is not
+                  part of the ingestion plan.
                 </p>
               </div>
             </>

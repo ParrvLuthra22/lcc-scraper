@@ -1,54 +1,82 @@
-# Proposed ingestion architecture
+# Opportunity ingestion architecture
 
-Use one scheduled TypeScript worker and one Supabase Postgres database. Each approved source account uses an adapter for its feed format. The worker owns validation, database writes, review routing, and lifecycle reconciliation. The [master data collection specification](MASTER_DATA_COLLECTION_SPEC.md) defines the target dataset. The current app still uses simulated ingestion and browser local storage.
+## Decisions and boundaries
+
+The production direction is an owned, connector-based collection service. The current React/Vite app remains a prototype: its “Run demo ingestion” control processes local fixtures only. It makes no network requests, does not publish new opportunities, and does not connect to Supabase. `src/lib/ingestion.ts` implements the local simulation of the pipeline stages below.
+
+Use the blueprint's Python, Scrapy, Pydantic, PostgreSQL + pgvector, and Redis + Celery direction for a future worker service. The React client must not fetch third-party sources or hold provider secrets. Keep the request/fetch adapter swappable; start with authorized ATS APIs and employer-owned pages. Add a search service such as Meilisearch only if measured PostgreSQL search needs justify operating it.
+
+The two supplied plans conflict on protected job marketplaces. One proposes Zyte, Apify, rotating identities, and browser rendering, while also stating that several named marketplaces prohibit scraping and that paid unblockers do not change their terms. Therefore, proxies, browser automation, managed Actors, and alternate endpoints are not permission to collect. Do not scrape protected marketplaces or bypass login, CAPTCHA, rate limits, or access controls. Enable a source only after LCC confirms access, collection, retention, and display rights. Prefer, in order:
+
+1. Employer ATS APIs and feeds with documented public or approved access (for example, Greenhouse, Lever, or Ashby employer boards).
+2. Employer-owned career pages when their terms and `robots.txt` allow the intended collection; prefer `JobPosting` JSON-LD, then documented feeds or sitemaps.
+3. Partner feeds and licensed aggregator APIs under a written agreement.
+4. Manual CSV or URL submissions through the same validation and review path.
+
+Internshala, Unstop, LinkedIn, Indeed, Naukri, Wellfound, Glassdoor, and other marketplaces stay disabled until an authorized feed, license, or written permission is in place. Do not use guessed/private endpoints, proxy rotation, or third-party scrapers to get around restrictions. Link students to the original application listing and store only fields and evidence allowed by the source agreement. Keep API keys in worker secrets, never in the browser or repository.
+
+## Target data flow
 
 ```mermaid
 flowchart LR
-    S[Schedules and admin imports] --> W[Ingestion worker]
-    W --> A[Source adapter]
-    A -->|Pages of observations| W
-    W -->|Validate and upsert| R[(Source records and versions)]
-    W --> J[(Ingestion runs)]
-    R --> Q[Admin review]
-    Q --> O[(Published opportunities)]
-    O --> U[Student catalogue]
-    O -->|Company ID| C[(Company evidence)]
-    E[Company enrichment job] --> C
+    S[Approved schedules and admin imports] --> Q[Redis and Celery queue]
+    Q --> W[Owned Python worker]
+    W --> A[Source adapter and permitted fetcher]
+    A --> W
+    W --> V[Parse, normalize, validate]
+    V --> D[Identity and duplicate resolution]
+    D --> R[(PostgreSQL source records and versions)]
+    W --> J[(Ingestion runs and checkpoints)]
+    R --> H[Admin review and moderation]
+    H --> O[(Published canonical opportunities)]
+    O --> U[Student catalogue and matching]
 ```
 
-## Adapter boundary
+The data path is: authorized source → source-specific adapter → common observation → validation and normalization → stable identity and conservative deduplication → source history and admin review → explicit approval → canonical published opportunity. Scrapy handles efficient HTTP collection; use Playwright only for an authorized page that requires JavaScript. A managed fetch vendor is optional plumbing, never a way to override a source policy. Structured parsing comes before any LLM fallback. If an LLM helps parse permitted but irregular content, validate its output against the schema and source evidence; it cannot decide eligibility, company trust, duplicate merges, or publication.
 
-A source is a configured employer board, partner feed, or upload channel. A single adapter can serve many sources. For example, every Greenhouse employer board uses the same adapter and has its own source ID. A manual CSV upload enters the same pipeline as an API response. Enable sources for which LCC has confirmed the intended use and record the agreed storage and display rules in their configuration.
+## Source adapter contract
 
-The worker calls `readPage(source, cursor)` and gets listing observations and a continuation cursor. The source configuration declares whether the feed is a **full snapshot**, a **delta feed**, or **search results**. The worker confirms snapshot completeness after reading all pages successfully and checking that the responses satisfy the feed contract. Search results, partial deliveries, and one-off uploads carry no absence signal.
+A configured source is a specific employer board, approved partner feed, licensed API, or admin import—not merely a marketplace brand. Its config records owner, adapter, source scope, access basis, allowed fields/evidence, retention/display rules, refresh interval, feed mode, and operational limits. One adapter can support many employer boards.
 
-Every listing observation carries the provider listing ID when supplied, the original listing URL, the observed timestamp, and candidate fields in a shared shape. It can also carry the provider status, provider update timestamp, requisition ID, application URL, and allowed source payload. A deletion event can carry just the stable provider ID and event metadata and is applied to the matching source record. Preserve field evidence and explicitly mark missing values. For example, `workMode` stays unknown unless the evidence supports a value, and a date-only deadline retains date precision. The adapter maps source-specific fields. Shared validators check required identity and URL fields, normalize dates and units, and flag incomplete or conflicting records.
+Adapters return paged observations with the provider's stable listing ID where available, original source URL, observed time, source update/status fields, candidate fields, and provenance. Keep the raw payload only when the agreement permits it. Missing values remain unknown; do not infer remote work, compensation, eligibility, or a deadline from silence. Preserve date-only precision. A source-specific adapter maps its payload into the common schema; shared Pydantic validation handles required identity and URLs, normalized dates/locations/compensation, and warnings.
 
-## One run from fetch to publication
+Each source declares one feed mode:
 
-1. **Start a run.** The scheduler or an admin import creates an `ingestion_jobs` row. The worker claims a database-backed lease for that source account, loads its configuration, and reads the first page. Different sources can run independently. Store credentials on the server and keep limits and retry policy per source.
-2. **Resolve the observation key.** Use `(source_id, source_listing_key)`. Prefer the provider's stable ID. Use a normalized listing URL as a fallback only when that source has stable, distinct listing URLs. Prefix keys by kind to prevent collisions. Keep the original URL intact for attribution. Route records without stable identity to an import error list or admin review. The current nullable `external_job_id` unique constraint allows repeated rows when it is `NULL`, so add and enforce a non-null listing key before connecting the worker.
-3. **Persist each page transactionally.** Verify that the run still holds the source lease before writing. Upsert the latest observation into `source_records`, update `last_seen_at`, and append a version when a normalized listing field, permitted evidence, or source status meaningfully changes. Compare against the current version so a change from A to B and back to A still creates three versions. Store the page checkpoint in the same transaction as its writes. Resume from that checkpoint if the source guarantees a valid continuation. Otherwise start a fresh run and repeat the idempotent writes. For delta feeds, advance the durable sync cursor only when the run has completed. For partial snapshots, preserve observations already collected and record that reconciliation is unavailable.
-4. **Link or route to review.** Check for an existing source link first. Use an employer-scoped requisition ID or a verified job-specific employer application URL for a high-confidence link. Put ambiguous matches into `duplicate_candidates`. Queue new listings, material amendments, and field conflicts for `/admin/review`. Coalesce pending review for the same listing so retries and refreshes do not multiply work. Preserve the existing approval until an admin approves a material amendment or the listing's lifecycle changes.
-5. **Publish through the admin workflow.** In one transaction, approve the selected version, create or update `opportunities`, write the source link and canonical revision, and record the decision. Check that the candidate version is still current before applying an approval. The student app reads the published catalogue using the stable opportunity ID, which keeps saves and applications attached through changes. Source data and unpublished candidates are available to authorized admins.
-6. **Complete and reconcile.** Record access failures, fetch and parser errors, and counts for new, changed, unchanged, invalid, and duplicate records. An explicit closure or a verified deadline can change lifecycle status using the applicable source rules. Repeated absence from successful, complete runs of the same snapshot scope can mark a source record `removed_from_source`. Evaluate whether the canonical listing is still open using the authoritative employer source and other linked evidence. A timeout, a partial response, or absence from ranked search results leaves availability unchanged.
+- **Full snapshot:** absence can be considered only after every page completed and the feed's scope/completeness checks passed.
+- **Delta:** persist the continuation cursor and advance it only after a successful run.
+- **Search results / partial delivery / admin import:** absence says nothing about listing availability.
+
+## Run lifecycle
+
+1. **Schedule and claim.** Create an `ingestion_jobs` run and acquire a lease for the configured source account. Apply per-source concurrency, rate, timeout, and retry limits. Persist the start time and adapter/parser version.
+2. **Collect.** Fetch only through an adapter allowed by the source policy. Record page checkpoints. Retries must be bounded and idempotent; failures and zero-result anomalies raise an operational signal rather than silently closing listings.
+3. **Identify.** Key a source observation by `(source_id, source_listing_key)`, preferring the provider's stable ID. Use a normalized URL only where the source guarantees a stable and listing-specific URL. Keep the original URL for attribution. Records with no safe identity go to import errors/review rather than receiving unstable generated IDs.
+4. **Normalize and validate.** Store allowed source evidence and field-level provenance. Separate hard invalid records (for example, missing title/company or an unusable application URL) from incomplete but reviewable listings. Unknown is not the same as false or ineligible.
+5. **Upsert and version.** Persist each page transactionally: update the latest source observation and `last_seen_at`; append a source version when normalized fields, allowed evidence, or source status materially changes. Save its checkpoint with the writes. On retry, repeated unchanged observations must not create duplicate records or duplicate pending review items. For a delta feed, commit its durable cursor only after successful completion.
+6. **Resolve duplicates conservatively.** Same-source stable ID is the idempotency key. Link separate source observations automatically only with strong evidence, such as a shared employer requisition ID or a verified job-specific employer URL. Similar title/company/location or description produces a duplicate candidate for human review; it never merges by itself. Retain all source provenance and allow an admin to reverse a confirmed merge.
+7. **Review and publish.** New listings, material amendments, conflicts, and ambiguous duplicates enter the admin review queue. Source observations are not student-visible. An approval applies a selected current source version to a stable canonical opportunity ID, writes an audit/revision record, and preserves existing student saves/applications.
+8. **Reconcile lifecycle.** Explicit source closure or verified deadline evidence can update availability. Only repeated absence from successful, complete snapshots of the same scope can mark a source record as removed. A timeout, partial crawl, empty/error response, or absence from search results never closes a listing. Consider other linked authoritative sources before changing canonical availability.
+9. **Report.** Store run status, timestamps, pages, cursor/checkpoint, adapter/parser version, and counts for received, new, changed, unchanged, invalid, linked, duplicate candidates, and removals. Capture fetch, access, parsing, and validation failures. Monitor per-source success rate, unexpected zero results, freshness, cost per 1,000 clean records, duplicate rate, closure accuracy, and parser breakage.
 
 ## Database responsibilities
 
 | Table | Responsibility |
 | --- | --- |
-| `sources` | One configured source account or upload channel, with adapter, scope, access policy, and refresh state. |
-| `ingestion_jobs` | One run with its status, counts, errors, and resumable progress. |
-| `source_records` | Latest observation for one listing in one source, with source identity and last-seen time. Retain only the payload and fields permitted for this source. |
-| `source_record_versions` | Proposed table for meaningful changes to an observation, including parser version, provenance, timestamps, and the supplying run. |
-| `opportunity_source_links` and `duplicate_candidates` | Proven links and unresolved candidates. Multiple source records may link to one opportunity. |
-| `opportunities` and `opportunity_revisions` | Canonical student-facing record and approved history. Keep availability separate from editorial publication status. |
-| `companies` and company evidence tables | Proposed canonical companies and dated workforce, funding, and company events with source attribution. A separate enrichment job refreshes these facts by company ID. |
+| `sources` | A configured account/feed, access basis, adapter, scope, feed mode, permitted-use policy, limits, and refresh state. |
+| `ingestion_jobs` | One run's status, timestamps, checkpoint/cursor, adapter version, counters, and errors. |
+| `source_records` | Latest observation for one source listing, with stable source key, provenance, last-seen time, and allowed evidence. |
+| `source_record_versions` | Append-only snapshots of material source observation changes. |
+| `opportunity_source_links` | Auditable links from one or more source records to a canonical opportunity. |
+| `duplicate_candidates` | Unresolved possible matches with evidence, score, and review state. |
+| `opportunities` / `opportunity_revisions` | Stable student-facing canonical listing and explicit approved history. Keep availability separate from editorial publication status. |
+| `companies` and evidence tables | Canonical employer identity and dated, evidence-backed company facts. |
 
-Postgres is the shared system of record. A CSV is an input or export. JSON files are useful as development fixtures. Retain a listing payload in Postgres JSONB when permitted. Use the structured tables for identity, review status, and fields the product filters or joins on.
+PostgreSQL is the system of record; pgvector can support semantic retrieval. Keep structured filter/join fields relational and allowed raw payload in JSONB. Do not retain unnecessary full-page copies. CSV is an import/export format, not the durable database. The current Supabase migration is a prototype backend starting point and does not yet implement this target model or connect to the UI.
 
-## First implementation slice
+## Implementation sequence
 
-1. Extend the existing schema for a stable source key, source record versions, feed mode, run progress, and observation timestamps. Keep required-for-publication fields distinct from optional evidence. Funding, headcount, mentorship, and undisclosed compensation can remain unknown. The first worker can collect those fields when provided without requiring enrichment to succeed before publication.
-2. Connect the admin and student repositories to Supabase with authenticated access. Exercise the current review and publication flow with a single employer CSV. Import it twice to verify that repeats produce one observation and one pending review. Import an amended file to verify that the source history changes and the published version remains stable until review.
-3. Add one approved Greenhouse employer board as a scheduled source. Verify a repeated fetch, a changed listing, a partial run, and a removal across complete snapshots. Partner feeds such as Internshala or Unstop can use the same pipeline when LCC has access to the agreed format.
+1. **Prototype now:** keep deterministic local fixtures; exercise normalization, required-field validation, stable source identity, idempotent repeat runs, exact URL linking, conservative duplicate review, and no implicit publication. Label all source health as simulated.
+2. **Access and schema foundation:** LCC approves specific sources and terms; define retention/display policy. Add non-null stable source keys, feed modes, run checkpoints/counters, source versions, and source-link/review history in a backend migration.
+3. **One-source backend pilot:** implement the Python worker and database adapter for one authorized employer ATS board or a permitted CSV fixture. Verify repeat run, material change, invalid record, partial run, and complete-snapshot removal behavior before scheduling.
+4. **Expand by evidence:** add approved employer boards and licensed/partner feeds; measure reliability, freshness, extraction accuracy, duplicate/closure accuracy, and cost before adding browser rendering, managed services, or an LLM fallback.
+5. **Connect product and operate:** connect authenticated admin review and student catalogue reads to the backend, with separate roles/RLS, audit trail, secrets management, backups, monitoring, and institutional privacy/legal review. Until then, the app remains a local demo, not a live aggregator.
