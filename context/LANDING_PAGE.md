@@ -18,6 +18,7 @@ The page is long-form and scrollable. Do not put the whole landing experience be
 - The workspaces retain their white and blue product system; do not globalize the landing theme.
 - The source-to-student path is the visual anchor of the explainer: a precise SVG route links five meaningful stages. Supporting details should clarify how each stage behaves, not become generic icon-card decoration.
 - Keep existing logo, fonts, local video, action destinations, menu operation, and the rounded-corner squircle rule.
+- The hero uses an editorial split composition: copy and actions lead from the left, with a right-side visual plane anchored by oversized “CLARITY” lettering. Stack that visual after the copy on narrow screens.
 
 ## Motion and performance
 

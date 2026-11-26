@@ -2109,6 +2109,9 @@ function LandingPage() {
               </Link>
             </div>
           </div>
+          <div className="public-hero-visual" aria-hidden="true">
+            <span className="public-hero-word">CLARITY</span>
+          </div>
         </main>
         <footer className="public-highlights" aria-label="Workspace features">
           <div className="public-highlight">

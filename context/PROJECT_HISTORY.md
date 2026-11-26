@@ -27,6 +27,7 @@ The demo stores data in browser local storage. Login is a demo flow and does not
 - **Source policy:** use authorized employer ATS feeds, permitted employer career pages, and licensed/approved partner feeds. Paid proxy/browser/scraping services do not grant permission to collect from protected marketplaces.
 - **Landing story (2026-11-26):** kept the existing hero as a first viewport and extended the page with a scrollable animated five-stage ingestion explanation. The flow is explicitly labeled an architecture preview; it does not represent a live integration.
 - **Landing performance (2026-11-26):** re-encoded the silent 20-second hero loop at 1280×720 / 24 fps with fast-start MP4 metadata. File size dropped from about 9.7 MB to 2.9 MB; the dark particle/wave visual was checked at a representative frame.
+- **Landing hero composition (2026-11-26):** shifted the hero from centered copy to a left-led editorial layout with a dedicated right-side typographic visual plane and oversized “CLARITY” lettering, preserving the dark-blue palette, local video, copy, CTAs, and scrollable ingestion story. The composition is intentionally image-free by user direction.
 
 ## Key constraints
 
