@@ -30,11 +30,11 @@ The main admin journey is:
 
 ## Data and persistence
 
-- `src/lib/data.ts` defines seeded students, opportunities, source records, and matching/fingerprint helpers.
-- `src/lib/repository.ts` reads demo state from browser local storage.
-- Saves, profile changes, application statuses/notes, admin edits, source states, and review decisions persist only in this browser.
-- Source ingestion and URL import are deterministic simulations. No third-party provider is fetched or scraped.
-- The public ingestion diagram describes a future authorized worker and must not be read as evidence that any connector is active.
+- `src/lib/data.ts` defines demo profiles, job types, and matching/fingerprint helpers; student listings come from the local API, not seeded jobs.
+- `backend/` provides local FastAPI + PostgreSQL source observations, version history, review, and published catalogue endpoints.
+- Saves, profile changes, and application statuses/notes remain browser-local. Source observations, review state and published opportunities persist in local Postgres.
+- The Greenhouse adapter fetches only explicitly configured employer board APIs. URL import and other providers remain disabled/simulated.
+- The public ingestion diagram describes the full target workflow. The local Greenhouse connector is active only after explicit per-board configuration.
 - The Supabase migration under `supabase/migrations/` is a backend starting point. The current UI does not connect to it, and the role switch is not authentication or authorization.
 - Seeded listings and summary values are demonstration data, not live opportunities or outcome claims.
 

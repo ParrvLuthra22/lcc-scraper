@@ -19,8 +19,8 @@ export type Job = {
   minCgpa?: number;
   requiredExperience?: string;
   location: string;
-  type: "Internship" | "Full-time";
-  mode: "Remote" | "Hybrid" | "On-site";
+  type: "Internship" | "Full-time" | "Unknown";
+  mode: "Remote" | "Hybrid" | "On-site" | "Unknown";
   salary: string;
   deadline: string;
   created: string;

@@ -2,7 +2,7 @@
 
 ## Decisions and boundaries
 
-The production direction is an owned, connector-based collection service. The current React/Vite app remains a prototype: its “Run demo ingestion” control processes local fixtures only. It makes no network requests, does not publish new opportunities, and does not connect to Supabase. `src/lib/ingestion.ts` implements the local simulation of the pipeline stages below.
+The current iteration is local-only: Docker Compose runs Postgres 16 with pgvector/pg_trgm, a Python API, local raw-payload archive, and Vite UI. A read-only Greenhouse adapter fetches explicitly configured employer boards, stores source versions and ingestion runs, and exposes persistent admin review. Only approved listings appear in the student catalogue. Demo login remains unauthenticated; this stack is not suitable for real student application data.
 
 Use the blueprint's Python, Scrapy, Pydantic, PostgreSQL + pgvector, and Redis + Celery direction for a future worker service. The React client must not fetch third-party sources or hold provider secrets. Keep the request/fetch adapter swappable; start with authorized ATS APIs and employer-owned pages. Add a search service such as Meilisearch only if measured PostgreSQL search needs justify operating it.
 
@@ -75,7 +75,7 @@ PostgreSQL is the system of record; pgvector can support semantic retrieval. Kee
 
 ## Implementation sequence
 
-1. **Prototype now:** keep deterministic local fixtures; exercise normalization, required-field validation, stable source identity, idempotent repeat runs, exact URL linking, conservative duplicate review, and no implicit publication. Label all source health as simulated.
+1. **Local pilot now:** configure approved Greenhouse boards and exercise normalization, stable source identity, idempotent repeat runs, versioned changes, and explicit review/publication. Failed/partial runs never imply removals. Keep other sources disabled.
 2. **Access and schema foundation:** LCC approves specific sources and terms; define retention/display policy. Add non-null stable source keys, feed modes, run checkpoints/counters, source versions, and source-link/review history in a backend migration.
 3. **One-source backend pilot:** implement the Python worker and database adapter for one authorized employer ATS board or a permitted CSV fixture. Verify repeat run, material change, invalid record, partial run, and complete-snapshot removal behavior before scheduling.
 4. **Expand by evidence:** add approved employer boards and licensed/partner feeds; measure reliability, freshness, extraction accuracy, duplicate/closure accuracy, and cost before adding browser rendering, managed services, or an LLM fallback.

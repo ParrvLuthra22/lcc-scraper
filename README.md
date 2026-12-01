@@ -1,41 +1,44 @@
 # LCC Off-Campus Opportunity Tracker
 
-Functional local prototype for LCC students and administrators. It uses realistic seeded records and browser local storage; no third-party services or credentials are required.
+Local-only tracker for LCC students and administrators. The student catalogue reads approved listings from local PostgreSQL and has no seeded/mock job postings. Demo login and student profiles remain prototype behavior.
 
-## Run locally
+## Start the local stack
 
-Requirements: Node.js 20 or newer.
+Requirements: Docker Desktop (or Docker Engine + Compose) and Node.js 20+ for host Vite.
 
 ```sh
-npm install
-npm run dev
+cp .env.example .env
+# Set a private local POSTGRES_PASSWORD in .env
+npm run local:up
 ```
 
-Open the Vite URL shown in the terminal. Use **View as** in the top bar to switch between the student and LCC Admin workspaces. Switch between three seeded student profiles from **My profile** to compare personalized feeds.
+Open `http://localhost:5174` for the containerized UI. To use the host Vite dev server instead, run `npm install && npm run dev` and open `http://localhost:5173`. Both UIs call the local API at `127.0.0.1:8000`. Postgres is available at `127.0.0.1:54329`. All published ports bind to loopback.
 
-The prototype stores profile edits, saves, application statuses, source states, opportunities, and source records in this browser's local storage. To reset seeded state, clear site storage for the dev origin.
+Stop services with `npm run local:down`; this preserves database state. `docker compose down -v` deletes the local database volume. Start optional Redis with `docker compose --profile queue up -d`.
 
-## Implemented flows
+## Configure Greenhouse boards
 
-- Three student profiles, profile editing, deterministic two-stage match scoring, eligibility labels and explanations.
-- Opportunity browsing, search, job type and eligibility filters, relevance/newest/deadline sorting, details, original employer links, saves and recently/closing catalogue affordances.
-- Private-to-the-demo-account application tracker with status changes and notes.
-- Admin overview, review queue, manual draft creation, approval/rejection/draft actions, opportunity publication toggle/archive, source registry and deterministic demo ingestion.
-- URL canonicalization, idempotent source identities, exact normalized URL linking, conservative duplicate review and preservation of source observations.
-- Supabase-ready schema and RLS policies in `supabase/migrations/`.
+The backend reads employer listings through [Greenhouse's documented Job Board API](https://developers.greenhouse.io/job-board.html). It stores versioned observations in local PostgreSQL and source payloads in `raw_archive/`. Listings enter the admin review queue; only explicitly approved listings appear in the student catalogue. Unknown fields remain unknown. Failed or partial fetches never imply a listing was removed.
 
-## Prototype boundary
+After confirming the right to collect, retain, and display each employer board, set these values in `.env`:
 
-Local storage is a demo persistence mechanism, not an authorization boundary. The role switcher is not authentication. Never use this client-only implementation for real student application data. In a connected deployment, authenticate through Supabase Auth, authorize admin actions on the server, and enforce student ownership with the supplied RLS policies. All provider ingestion is simulated; Google Jobs is a placeholder and no unrestricted scraping occurs.
+```dotenv
+GREENHOUSE_ACCESS_CONFIRMED=true
+GREENHOUSE_BOARDS=CompanyA:board_token,CompanyB:board_token
+```
 
-## Supabase configuration
+Then restart the backend with `docker compose up -d --build backend`. In the admin workspace, choose **Sync configured boards**, review the original employer listing and publish approved roles. No board is enabled by default.
 
-Copy `.env.example` to `.env.local` when wiring the backend. The current UI intentionally does not require or read Supabase credentials. Replace the mock repository in `src/lib/data.ts` with a typed Supabase data-access adapter before enabling a backend; keep role checks and ownership constraints in database policies and trusted server functions.
+## Local zero-budget stack
 
-## Project context and agent guidance
+The stack follows the local option in `scraper_test/README.md`: PostgreSQL 16 with `pgvector` and `pg_trgm`, plus a local disk payload archive. Redis is an optional Compose profile for a future worker queue. The schema includes a 384-dimensional vector column and fuzzy title indexes; local sentence-transformer embeddings are deferred until cross-source semantic deduplication is implemented.
 
-- [AGENTS.md](AGENTS.md) contains repository-specific product, engineering, and review guidance.
-- [context/](context/README.md) is the project context manager and index for product, history, landing-page, architecture, data, and development notes.
-- [Master data collection specification](context/MASTER_DATA_COLLECTION_SPEC.md) records the target dataset and field definitions.
-- [Ingestion architecture](context/INGESTION_ARCHITECTURE.md) describes the future authorized worker and admin review path; the current app still runs local demo fixtures only.
-- [skills/](skills/) bundles the UI design and review references used for this project. The `impeccable` folder includes its helper scripts and reference material.
+## Current boundaries
+
+- The dashboard uses real local database listings; when the database is unavailable or no listings are approved, it shows an explicit offline or empty state instead of seeded jobs.
+- Demo authentication and student profiles are not real identity or authorization. Do not put real student applications or personal data in this local prototype.
+- Only Greenhouse employer boards are connected. LinkedIn, Indeed, Internshala, Unstop, Naukri and other marketplaces remain disabled.
+- The role switcher does not authorize admin actions. Keep the services bound to localhost; this Compose stack is not a deployment configuration.
+- Compensation, deadline, eligibility, skills and work mode are never borrowed from another listing. Missing provider values stay unknown.
+
+The Supabase migration is a future hosted-backend starting point. This app currently uses only the local Docker Postgres service.

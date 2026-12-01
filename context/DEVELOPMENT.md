@@ -2,8 +2,8 @@
 
 ## Requirements
 
-- Node.js 20 or newer.
-- npm.
+- Docker Desktop or Docker Engine with Compose.
+- Node.js 20 or newer and npm for the host Vite workflow.
 
 ## Commands
 
@@ -14,6 +14,8 @@ npm run dev
 
 Open the URL Vite prints. It selects another port if the default is occupied. Switch roles with **View as** in the header.
 
+Copy `.env.example` to `.env`, then run `npm run local:up` to start the local database, API, and containerized UI at `http://localhost:5174`. The host Vite workflow remains at `http://localhost:5173`. All published service ports bind to loopback. `npm run local:down` stops containers and preserves the database volume.
+
 Useful project commands:
 
 ```sh
@@ -23,7 +25,7 @@ npm run preview
 
 ## Demo data
 
-State is stored in local storage for the current dev origin. To return to seeded state, clear the site's local storage in browser developer tools, then reload. No `.env` file or Supabase credentials are needed for the current UI.
+Opportunity sources, versions, reviews, published listings, and sync runs live in local PostgreSQL. Greenhouse source payloads are stored under `raw_archive/`. Demo profiles and application tracker edits remain in browser local storage. Configure Greenhouse board tokens only after confirming collection, retention, and display permission.
 
 ## Before a real deployment
 

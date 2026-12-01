@@ -13,11 +13,12 @@ Preserve both role-specific workflows:
 
 ## Product truth and hard boundaries
 
-- This is a **React + Vite prototype**. Student profiles, opportunity data, saved roles, applications, source state, review decisions, and ingestion state live in browser local storage.
+- This is a **local-only React + Vite prototype** with a Docker Compose backend. Greenhouse observations, revisions, review decisions, ingestion runs, and approved opportunities live in local PostgreSQL; demo student profiles and application state remain browser-local.
 - Demo login and the role switch are not authentication or authorization. Local storage is not a security boundary.
-- Seeded records, dashboards, and activity are demonstration data. Do not invent user counts, success rates, live coverage, testimonials, or outcomes.
-- Provider ingestion and URL import are simulated. No external source is fetched and the UI is not connected to Supabase. Do not describe the existing product as a live feed, crawler, production authentication system, or connected backend.
-- The target ingestion architecture is documented in `context/INGESTION_ARCHITECTURE.md`. It is a design for a future service, not an implemented service.
+- Do not show seeded/mock job listings in the student catalogue. Do not invent user counts, success rates, live coverage, testimonials, or outcomes.
+- Greenhouse is the only connected source adapter; it is opt-in per employer board. Other providers and URL import remain disabled/simulated. The UI uses local PostgreSQL, not hosted Supabase or AWS.
+- The local stack is not a production authentication system. Keep ports bound to loopback and do not store real student application data.
+- The target ingestion architecture is documented in `context/INGESTION_ARCHITECTURE.md`; distinguish implemented local behavior from later hosted operation.
 - For production source access, require an authorized API/feed, written permission, or a license covering collection, retention, and display. Public visibility is not permission. Proxies, browser rendering, user-agent rotation, scraping vendors, or guessed endpoints do not override terms or access controls. Never bypass logins, CAPTCHAs, rate limits, or other controls.
 - Source observations should preserve provenance and remain reviewable. Fuzzy similarity is a review signal, never an automatic merge or publication decision. Unknown fields remain unknown.
 - Student matching and eligibility must remain tied to shown local profile and listing data. Mandatory eligibility is deterministic; unknown is not eligible.
@@ -26,10 +27,11 @@ Preserve both role-specific workflows:
 
 - `src/main.tsx` owns current route conditions, most page composition, app state, and workflows.
 - `src/lib/data.ts` contains types, seeded records, matching, URL canonicalization, and duplicate similarity helpers.
-- `src/lib/ingestion.ts` processes local demo fixtures only. Keep network access out of the browser demo ingestion path.
+- `backend/` contains the local FastAPI service, Greenhouse adapter, and Postgres schema. Keep provider network access server-side, never in the browser.
+- `src/lib/ingestion.ts` remains a fixture utility; the UI must not use it for catalogue listings.
 - `src/lib/repository.ts` is the browser local-storage adapter.
 - `src/style.css` contains the baseline. `src/redesign.css` contains product-wide and public landing refinements. Reuse current tokens and conventions; avoid a second styling system or arbitrary one-off overrides.
-- `supabase/migrations/` is a starting schema/RLS draft. The UI and repository do not currently connect to it.
+- `docker-compose.yml` runs local Postgres 16 with pgvector/pg_trgm, the API, and UI. `supabase/migrations/` is a future hosted-backend draft and is not used by the app.
 - `hero-video-boomerang.mp4` is a local landing background asset. Do not replace it with an unapproved external asset or invent a CDN URL.
 - The landing route `/` and demo login `/login` use the dark public style. Student and admin workspaces use the white interface with blue accents.
 
@@ -37,7 +39,7 @@ Preserve both role-specific workflows:
 
 - Keep the current near-black and blue identity, logo, hero wording, CTA destinations, and local background video. The opening hero remains a distinct first viewport; the landing page itself must remain scrollable.
 - The landing page includes a connected explanation of the target ingestion flow: authorized sources → adapters/collection → normalization and validation → stable identity/deduplication and admin review → approved student catalogue.
-- State clearly that this workflow is an architecture preview and the current prototype uses local fixtures; it fetches no external listings.
+- State clearly that the full ingestion workflow is an architecture preview. The local app can fetch only explicitly configured Greenhouse employer boards; no board is configured by default.
 - Describe only approved sources: authorized employer ATS feeds (such as Greenhouse, Lever, Ashby), permitted employer career pages, and licensed/partner feeds. Do not imply marketplace integrations without an agreement.
 - Motion should explain the data path. Keep the single moving packet bounded to the ingestion diagram, pause it offscreen, and honor `prefers-reduced-motion`. Do not add animation libraries when CSS/SVG and the existing React stack suffice. Keep scroll smooth but user-controlled; no scroll lock on the long landing route.
 - Use the shared squircle treatment for new rounded components through the centralized rule in `src/redesign.css`; retain each `border-radius` as a fallback and keep intentional circles circular.

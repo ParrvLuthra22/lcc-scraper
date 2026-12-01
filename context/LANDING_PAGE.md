@@ -8,7 +8,7 @@ Route: `/` in `src/main.tsx` (`LandingPage`). It introduces the LCC Off-Campus O
 
 1. **Opening viewport:** local boomerang background video, logo/navigation, hero statement, student and administrator actions, and three product workflow highlights. Preserve the existing first-screen composition and copy unless the user asks to change it.
 2. **Ingestion story:** a scrollable five-stage diagram explains the planned path from source access to student catalogue: approved sources → adapter/collection → normalization/validation → identity and admin review → approved publication.
-3. **Prototype truth:** label the flow as an architecture preview. Today the app processes local fixtures only; it performs no network collection and is not connected to a backend.
+3. **Prototype truth:** label the broad flow as an architecture preview. The local app has an opt-in Greenhouse board adapter backed by local PostgreSQL; no board is enabled by default. Protected marketplaces stay disabled.
 
 The page is long-form and scrollable. Do not put the whole landing experience behind a desktop viewport lock or overflow clip. The opening scene may occupy one viewport; later story content must remain reachable on touch, keyboard, and pointer input.
 
@@ -29,4 +29,4 @@ The page is long-form and scrollable. Do not put the whole landing experience be
 
 ## Content and source policy
 
-The flow may name Greenhouse, Lever, and Ashby as examples of employer ATS boards, but must not imply active integrations. Describe collection as authorized employer/partner feeds and permitted career-page data. Public marketplace visibility is not permission. Protected marketplaces require an approved feed/license/written permission before inclusion. The current prototype does not scrape or fetch any source.
+The flow may name Greenhouse, Lever, and Ashby as examples of employer ATS boards. Only explicitly configured Greenhouse boards are connected in the local pilot. Describe collection as authorized employer/partner feeds and permitted career-page data. Public marketplace visibility is not permission. Protected marketplaces require an approved feed/license/written permission before inclusion.

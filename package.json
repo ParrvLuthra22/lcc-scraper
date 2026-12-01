@@ -4,9 +4,13 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
+    "dev": "vite --host 127.0.0.1",
+    "local:up": "docker compose up --build -d",
+    "local:down": "docker compose down",
+    "local:logs": "docker compose logs -f",
+    "backend:local": "backend/.venv/bin/uvicorn app:app --app-dir backend --env-file .env --host 127.0.0.1 --port 8000",
     "build": "tsc -b && vite build",
-    "preview": "vite preview --host 0.0.0.0",
+    "preview": "vite preview --host 127.0.0.1",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"*.{ts,json,md}\""
   },
   "dependencies": {

@@ -5,3 +5,8 @@ dist/
 !.env.example
 .DS_Store
 *.tsbuildinfo
+raw_archive/*
+!raw_archive/.gitkeep
+backend/.venv/
+__pycache__/
+*.py[cod]

@@ -39,8 +39,6 @@ import {
 } from "lucide-react";
 import { demoRepository } from "./lib/repository";
 import {
-  initialRecords,
-  jobs as seedJobs,
   matchJob,
   students as seedStudents,
   sources,
@@ -56,16 +54,8 @@ import "./tailwind.css";
 import "./style.css";
 import "./redesign.css";
 import { Button } from "./components/ui/button";
-import { runDemoIngestion } from "./lib/ingestion";
+import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
 const load = demoRepository.read;
-const demoApps: Record<string, { status: Status; note: string }> = {
-  "job-2": {
-    status: "Applied",
-    note: "Submitted through company careers page",
-  },
-  "job-4": { status: "Interview", note: "Round 1 scheduled" },
-  "job-7": { status: "Online Assessment", note: "" },
-};
 function App() {
   const [role, setRole] = useState<"student" | "admin">(
     load("lcc-role", "student"),
@@ -77,22 +67,21 @@ function App() {
   const [students, setStudents] = useState<Student[]>(
     load("lcc-students", seedStudents),
   );
-  const [jobs, setJobs] = useState<Job[]>(load("lcc-jobs", seedJobs));
-  const [records, setRecords] = useState<SourceRecord[]>(
-    load("lcc-records", initialRecords),
-  );
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [records, setRecords] = useState<SourceRecord[]>([]);
+  const [backendState, setBackendState] = useState<"loading" | "ready" | "offline">("loading");
+  const [backendError, setBackendError] = useState("");
+  const [configuredBoards, setConfiguredBoards] = useState(0);
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [saved, setSaved] = useState<string[]>(
     load(
       `lcc-saved-${studentId}`,
-      studentId === "s1" ? ["job-1", "job-6"] : [],
+      [],
     ),
   );
   const [apps, setApps] = useState<
     Record<string, { status: Status; note: string }>
-  >(load(`lcc-apps-${studentId}`, studentId === "s1" ? demoApps : {}));
-  const [enabled, setEnabled] = useState<string[]>(
-    load("lcc-sources", sources.slice(0, 6)),
-  );
+  >(load(`lcc-apps-${studentId}`, {}));
   const [reported, setReported] = useState<string[]>(load("lcc-reported", []));
   const [editingJob, setEditingJob] = useState<Job | null>(null);
   const [historyJobId, setHistoryJobId] = useState<string | null>(null);
@@ -130,12 +119,50 @@ function App() {
     company: "",
     location: "Remote",
     type: "Internship" as Job["type"],
+    url: "",
   });
   const student = students.find((s) => s.id === studentId)!;
   const loc = useLocation();
   const nav = useNavigate();
   const path = loc.pathname;
   const catalogView = new URLSearchParams(loc.search).get("view") || "all";
+  async function refreshBackend() {
+    try {
+      const [jobsResponse, recordsResponse, healthResponse] = await Promise.all([
+        fetch("/api/opportunities"),
+        fetch("/api/source-records"),
+        fetch("/api/health"),
+      ]);
+      if (!jobsResponse.ok || !recordsResponse.ok || !healthResponse.ok) throw new Error("Local API returned an error");
+      const [jobsPayload, recordsPayload, healthPayload] = await Promise.all([jobsResponse.json(), recordsResponse.json(), healthResponse.json()]);
+      const publishedJobs = jobsPayload.opportunities || [];
+      setJobs(publishedJobs);
+      setSaved((current) => current.filter((id) => publishedJobs.some((job: Job) => job.id === id)));
+      setConfiguredBoards(healthPayload.configured_boards || 0);
+      setLastSyncAt(healthPayload.last_sync_at || null);
+      setRecords((recordsPayload.records || []).map((record: {
+        id: string; source: string; external_id: string; url: string; raw: Record<string, string>;
+        status: string; classification: string; last_seen: string; warnings: string[]; opportunity_id?: string;
+      }) => ({
+        id: record.id, source: record.source, externalId: record.external_id, url: record.url,
+        canonicalUrl: canonicalUrl(record.url), raw: record.raw, status: record.status as SourceRecord["status"],
+        classification: record.classification, lastSeen: record.last_seen, warnings: record.warnings,
+        opportunityId: record.opportunity_id,
+      })));
+      setBackendState("ready");
+      setBackendError("");
+      return true;
+    } catch {
+      setBackendState("offline");
+      setBackendError("Start PostgreSQL and the local API with `npm run local:up` or `npm run backend:local`.");
+      setJobs([]);
+      setRecords([]);
+      return false;
+    }
+  }
+  useEffect(() => {
+    void refreshBackend();
+  }, []);
   useEffect(() => {
     const publicPage = path === "/" || path === "/login";
     document.documentElement.classList.toggle("public-page", publicPage);
@@ -178,13 +205,13 @@ function App() {
       setSaved(
         load(
           `lcc-saved-${nextStudentId}`,
-          nextStudentId === "s1" ? ["job-1", "job-6"] : [],
+          [],
         ),
       );
       setApps(
         load(
           `lcc-apps-${nextStudentId}`,
-          nextStudentId === "s1" ? demoApps : {},
+          {},
         ),
       );
     }
@@ -245,87 +272,71 @@ function App() {
     setApps(n);
     persist(`apps-${studentId}`, n);
   }
-  function approveRecord(
+  async function approveRecord(
     id: string,
     normalized?: Record<string, string>,
     linkToId?: string,
   ) {
     const rec = records.find((r) => r.id === id);
     if (!rec) return;
-    const raw = { ...rec.raw, ...normalized };
-    let jobId = linkToId || rec.opportunityId;
-    let nJobs = jobs;
-    if (!jobId) {
-      const clone = jobs.find(
-        (j) =>
-          canonicalUrl(j.url) === canonicalUrl(raw.applicationUrl || rec.url) ||
-          (j.company.toLowerCase() === raw.company?.toLowerCase() &&
-            j.title.toLowerCase() === raw.title?.toLowerCase()),
-      );
-      if (clone) jobId = clone.id;
-      else {
-        const base = jobs.find((j) =>
-          j.title.toLowerCase().includes("backend"),
-        )!;
-        const newJob: Job = {
-          ...base,
-          id: `job-${Date.now()}`,
-          title: raw.title || "New opportunity",
-          company: raw.company || "Unknown company",
-          location: raw.location || "Remote",
-          url: raw.applicationUrl || rec.url,
-          deadline: raw.deadline || base.deadline,
-          created: localDateString(),
-          published: true,
-          verified: true,
-          lastVerified: localDateString(),
-          source: rec.source,
-          description: `${raw.title || "Opportunity"} at ${raw.company || "an employer"}. Review the original listing for full details.`,
-          skills: base.skills,
-        };
-        nJobs = [newJob, ...jobs];
-        jobId = newJob.id;
-        setJobs(nJobs);
-        persist("jobs", nJobs);
-      }
+    try {
+      const response = await fetch(`/api/source-records/${id}/approve`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: normalized?.title || rec.raw.title,
+          company: normalized?.company || rec.raw.company,
+          location: normalized?.location || rec.raw.location,
+          application_url: normalized?.applicationUrl || rec.url,
+          deadline: normalized?.deadline || null,
+          compensation: rec.raw.salary || "Not disclosed",
+          description: rec.raw.description || "",
+          job_type: rec.raw.type || "Unknown",
+          work_mode: rec.raw.mode || "Unknown",
+          opportunity_id: linkToId || undefined,
+        }),
+      });
+      if (!response.ok) throw new Error((await response.json()).detail || "Approval failed");
+      await refreshBackend();
+      setReviewId(null);
+      notify("Published to the local opportunity catalogue");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not publish this listing");
     }
-    const nr = records.map((r) =>
-      r.id === id
-        ? { ...r, status: "Linked" as const, opportunityId: jobId }
-        : r,
-    );
-    setRecords(nr);
-    persist("records", nr);
-    setReviewId(null);
-    notify("Approved and published to the student catalogue");
   }
-  function rejectRecord(id: string) {
-    const n = records.map((r) =>
-      r.id === id ? { ...r, status: "Rejected" as const } : r,
-    );
-    setRecords(n);
-    persist("records", n);
-    setReviewId(null);
-    notify("Source record rejected");
+  async function rejectRecord(id: string) {
+    const response = await fetch(`/api/source-records/${id}/reject`, { method: "POST" });
+    if (response.ok) {
+      await refreshBackend();
+      setReviewId(null);
+      notify("Source record rejected");
+    } else notify("Could not update source record");
   }
-  function ingest() {
+  async function draftRecord(id: string) {
+    const response = await fetch(`/api/source-records/${id}/draft`, { method: "POST" });
+    if (response.ok) {
+      await refreshBackend();
+      notify("Saved as a local review draft");
+    } else notify("Could not save review draft");
+  }
+  async function ingest() {
     setIngesting(true);
-    setTimeout(() => {
-      const result = runDemoIngestion(
-        records,
-        jobs,
-        enabled,
-        localDateString(),
-      );
-      setRecords(result.records);
-      persist("records", result.records);
+    try {
+      const response = await fetch("/api/source-records/sync", { method: "POST" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || "Source sync failed");
+      await refreshBackend();
+      const partial = result.failed_boards?.length ? `; failed boards ${result.failed_boards.join(", ")}` : "";
+      notify(`Greenhouse: ${result.received} records, ${result.new} new, ${result.changed} changed${partial}`);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not sync employer listings");
+    } finally {
       setIngesting(false);
-      notify(
-        `Demo ingestion: ${result.received} received, ${result.queued} queued, ${result.linked} exact links, ${result.potentialDuplicates} possible duplicates, ${result.invalid} invalid, ${result.unchanged} unchanged`,
-      );
-    }, 900);
+    }
   }
-  function importOpportunityUrl() {
+  async function fetchGreenhouseRecords() {
+    await ingest();
+  }
+  async function importOpportunityUrl() {
     let url: URL;
     try {
       url = new URL(importUrl.trim());
@@ -348,61 +359,78 @@ function App() {
       .replace(/^www\./, "")
       .split(".")[0]
       .replace(/[-_]/g, " ");
-    const record: SourceRecord = {
-      id: `url-${Date.now()}`,
-      source: "Admin URL Import",
-      externalId: `url-${Date.now()}`,
-      url: url.toString(),
-      canonicalUrl: canonicalUrl(url.toString()),
-      raw: { company, title: "", location: "", applicationUrl: url.toString() },
-      status: "Pending",
-      classification: "New URL submission",
-      lastSeen: localDateString(),
-      warnings: [
-        "URL import is simulated. Review and complete the extracted opportunity fields before publication.",
-      ],
-    };
-    const next = [record, ...records];
-    setRecords(next);
-    persist("records", next);
-    setShowImport(false);
-    setImportUrl("");
-    setReviewId(record.id);
-    go("/admin/review");
-    notify("URL added to the review queue");
+    try {
+      const response = await fetch("/api/source-records/manual", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: url.toString(), company }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || "Could not add URL");
+      await refreshBackend();
+      setShowImport(false);
+      setImportUrl("");
+      setReviewId(result.id);
+      go("/admin/review");
+      notify("Employer URL added to the local review queue");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not add URL");
+    }
   }
-  function addOpportunity() {
-    if (!recordForm.title.trim() || !recordForm.company.trim()) {
-      notify("Add a role title and company to continue");
+  async function addOpportunity() {
+    if (!recordForm.title.trim() || !recordForm.company.trim() || !recordForm.url.trim()) {
+      notify("Add a role title, company, and employer listing URL to continue");
       return;
     }
-    const j: Job = {
-      ...seedJobs[0],
-      id: `job-${Date.now()}`,
-      title: recordForm.title,
-      company: recordForm.company,
-      location: recordForm.location,
-      type: recordForm.type,
-      url: `https://careers.${recordForm.company.toLowerCase().replace(/\W/g, "")}.com/jobs/new`,
-      source: "Manual Submission",
-      created: localDateString(),
-      verified: false,
-      lastVerified: undefined,
-      published: false,
-      description: `${recordForm.title} opportunity at ${recordForm.company}. Add full role details before publishing.`,
-    };
-    const n = [j, ...jobs];
-    setJobs(n);
-    persist("jobs", n);
-    setShowAdd(false);
-    setRecordForm({
-      title: "",
-      company: "",
-      location: "Remote",
-      type: "Internship",
-    });
-    go("/admin/opportunities");
-    notify("Draft opportunity created");
+    try {
+      const response = await fetch("/api/source-records/manual", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: recordForm.title, company: recordForm.company, location: recordForm.location,
+          job_type: recordForm.type, url: recordForm.url,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || "Could not create source record");
+      await refreshBackend();
+      setShowAdd(false);
+      setReviewId(result.id);
+      setRecordForm({ title: "", company: "", location: "", type: "Internship", url: "" });
+      go("/admin/review");
+      notify("Manual listing saved to the review queue");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not create listing");
+    }
+  }
+  async function saveOpportunity() {
+    if (!editingJob) return;
+    try {
+      const response = await fetch(`/api/opportunities/${editingJob.id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: editForm.title, company: editForm.company, location: editForm.location,
+          application_url: editForm.url, compensation: editForm.salary,
+          description: editForm.description,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || "Could not save changes");
+      await refreshBackend();
+      setEditingJob(null);
+      notify("Opportunity updated in local PostgreSQL");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not update opportunity");
+    }
+  }
+  async function archiveOpportunity(id: string) {
+    try {
+      const response = await fetch(`/api/opportunities/${id}/archive`, { method: "POST" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || "Could not archive opportunity");
+      await refreshBackend();
+      notify("Opportunity archived in local PostgreSQL");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not archive opportunity");
+    }
   }
   const review = records.find((x) => x.id === reviewId);
   if (path === "/") return <LandingPage />;
@@ -411,121 +439,7 @@ function App() {
   }
   return (
     <div className={`app min-h-screen ${role === "admin" ? "admin-shell" : "student-shell"}`}>
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-mark">L</div>
-          <div>
-            <strong>LCC</strong>
-            <span>CAREER COUNCIL</span>
-          </div>
-        </div>
-        <div className="side-section">
-          <small>WORKSPACE</small>
-          {role === "student" ? (
-            <>
-              <button
-                className={path === "/student" ? "selected" : ""}
-                onClick={() => go("/student")}
-              >
-                <LayoutDashboard />
-                Overview
-              </button>
-              <button
-                className={path === "/opportunities" ? "selected" : ""}
-                onClick={() => go("/opportunities")}
-              >
-                <BriefcaseBusiness />
-                Opportunities<span className="nav-count">20</span>
-              </button>
-              <button
-                className={path === "/saved" ? "selected" : ""}
-                onClick={() => go("/saved")}
-              >
-                <Bookmark />
-                Saved<span className="nav-count">{saved.length}</span>
-              </button>
-              <button
-                className={path === "/applications" ? "selected" : ""}
-                onClick={() => go("/applications")}
-              >
-                <Activity />
-                Applications
-                <span className="nav-count">{Object.keys(apps).length}</span>
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                className={path === "/admin" ? "selected" : ""}
-                onClick={() => go("/admin")}
-              >
-                <LayoutDashboard />
-                Overview
-              </button>
-              <button
-                className={path === "/admin/review" ? "selected" : ""}
-                onClick={() => go("/admin/review")}
-              >
-                <ShieldCheck />
-                Review queue
-                <span className="nav-count amber">
-                  {records.filter((r) => r.status === "Pending").length}
-                </span>
-              </button>
-              <button
-                className={path === "/admin/opportunities" ? "selected" : ""}
-                onClick={() => go("/admin/opportunities")}
-              >
-                <BriefcaseBusiness />
-                Opportunities
-              </button>
-              <button
-                className={path === "/admin/sources" ? "selected" : ""}
-                onClick={() => go("/admin/sources")}
-              >
-                <Workflow />
-                Sources
-              </button>
-            </>
-          )}
-        </div>
-        <div className="side-bottom">
-          <div className="privacy">
-            <ShieldCheck />
-            <div>
-              <strong>Prototype data</strong>
-              <span>Changes are stored in this browser only.</span>
-            </div>
-          </div>
-          <button
-            onClick={() =>
-              go(role === "student" ? "/profile" : "/admin/sources")
-            }
-          >
-            <Settings />
-            Settings
-          </button>
-          <div className="user-card">
-            <div className="avatar">
-              {role === "student"
-                ? student.name
-                    .split(" ")
-                    .map((x) => x[0])
-                    .join("")
-                : "LC"}
-            </div>
-            <div className="user-meta">
-              <strong>{role === "student" ? student.name : "LCC Admin"}</strong>
-              <span>
-                {role === "student" ? "Student account" : "Administrator"}
-              </span>
-            </div>
-            <button className="icon-button" aria-label="Account options">
-              <MoreHorizontal />
-            </button>
-          </div>
-        </div>
-      </aside>
+      <WorkspaceSidebar role={role} path={path} onNavigate={go} onLogout={signOut} />
       <main className="main">
         <header className="topbar">
           <div className="crumb">
@@ -550,8 +464,8 @@ function App() {
                             : "Sources"}
           </div>
           <div className="top-actions">
-            <div className="live">
-              <i /> Prototype data
+            <div className={`live ${backendState === "offline" ? "offline" : ""}`}>
+              <i /> {backendState === "loading" ? "Connecting" : backendState === "offline" ? "Database offline" : `Local PostgreSQL${lastSyncAt ? ` · Synced ${new Date(lastSyncAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : ""}`}
             </div>
             <div className="role-control">
               <span>View as</span>
@@ -573,6 +487,20 @@ function App() {
           </div>
         </header>
         <div className="content">
+          {backendState === "offline" && (
+            <div className="backend-status" role="status">
+              <AlertTriangle />
+              <div><strong>Local database is offline</strong><span>{backendError}</span></div>
+              <button className="button secondary" onClick={() => void refreshBackend()}>Retry</button>
+            </div>
+          )}
+          {backendState === "ready" && jobs.length === 0 && path !== "/admin/sources" && (
+            <div className="backend-status backend-empty" role="status">
+              <BriefcaseBusiness />
+              <div><strong>No published listings yet</strong><span>Configure employer boards, sync listings, then approve them in the admin review queue.</span></div>
+              {role === "admin" && <button className="button secondary" onClick={() => go("/admin/sources")}>Configure sources</button>}
+            </div>
+          )}
           {role === "student" && path === "/student" && (
             <div className="student-dashboard-layout">
               <div className="student-primary">
@@ -831,7 +759,7 @@ function App() {
                     id === "s1" ? ["job-1", "job-6"] : [],
                   ),
                 );
-                setApps(load(`lcc-apps-${id}`, id === "s1" ? demoApps : {}));
+                setApps(load(`lcc-apps-${id}`, {}));
                 persist("student", id);
               }}
               onSave={(s) => {
@@ -1134,19 +1062,20 @@ function App() {
             <>
               <div className="welcome-row">
                 <div>
-                  <h1>Opportunity operations</h1>
+          <h1>Opportunity operations</h1>
                   <p className="subhead">
                     Review incoming listings and keep the student catalogue accurate.
                   </p>
                 </div>
-                <button
-                  className="button primary"
-                  onClick={ingest}
-                  disabled={ingesting}
-                >
-                  {ingesting ? <span className="spinner" /> : <Activity />}
-                  {ingesting ? "Running ingestion…" : "Run demo ingestion"}
-                </button>
+                <div className="head-buttons">
+                  <button className="button secondary" onClick={fetchGreenhouseRecords} disabled={ingesting}>
+                    <Activity /> Fetch employer listings
+                  </button>
+                  <button className="button primary" onClick={ingest} disabled={ingesting}>
+                    {ingesting ? <span className="spinner" /> : <Activity />}
+                    {ingesting ? "Syncing…" : "Sync Greenhouse"}
+                  </button>
+                </div>
               </div>
               <div className="admin-kpis">
                 <Kpi
@@ -1196,9 +1125,9 @@ function App() {
                   warning
                 />
                 <Kpi
-                  title="Active sources"
-                  value={enabled.length.toString()}
-                  delta={`Of ${sources.length} registered providers`}
+                  title="Configured boards"
+                  value={configuredBoards.toString()}
+                  delta="Greenhouse employer boards enabled"
                   icon={<Workflow />}
                 />
               </div>
@@ -1260,7 +1189,7 @@ function App() {
                   <div className="panel-head">
                     <div>
                       <h2>Source health</h2>
-                      <p>Simulated connectors and recent activity.</p>
+                      <p>Counts from the local PostgreSQL source records.</p>
                     </div>
                     <button
                       className="icon-button"
@@ -1269,16 +1198,14 @@ function App() {
                       <ArrowRight />
                     </button>
                   </div>
-                  {sources.slice(0, 5).map((s, i) => (
+                  {sources.slice(0, 1).map((s) => (
                     <div className="source-health" key={s}>
                       <div className="source-logo">{s[0]}</div>
                       <div>
                         <strong>{s}</strong>
-                        <span>{[8, 4, 3, 2, 0][i]} records received</span>
+                        <span>{records.filter((record) => record.source.startsWith("Greenhouse · ")).length} records in local review</span>
                       </div>
-                      <span
-                        className={`health-dot ${enabled.includes(s) ? "ok" : "off"}`}
-                      />
+                      <span className={`health-dot ${backendState === "ready" ? "ok" : "off"}`} />
                     </div>
                   ))}
                 </section>
@@ -1286,11 +1213,8 @@ function App() {
               <section className="panel ingestion-panel">
                 <div className="panel-head">
                   <div>
-                    <h2>Recent ingestion activity</h2>
-                    <p>
-                      Fixture only. Runs are idempotent by source and listing
-                      identity; no provider is contacted.
-                    </p>
+                    <h2>Local source sync</h2>
+                    <p>Fetch configured employer boards into the review queue. Failed feeds never close listings.</p>
                   </div>
                 </div>
                 <div className="ingestion-event">
@@ -1298,13 +1222,12 @@ function App() {
                     <Check />
                   </div>
                   <div>
-                    <strong>Local fixture pipeline</strong>
+                    <strong>Greenhouse Job Board API</strong>
                     <span>
-                      {records.length} source observations are stored locally; new
-                      and changed listings require admin review.
+                      {records.length} source observations are stored in local PostgreSQL; new and changed listings require admin review.
                     </span>
                   </div>
-                  <span className="success-label">Demo data</span>
+                  <span className="success-label">Local only</span>
                 </div>
               </section>
             </>
@@ -1373,14 +1296,7 @@ function App() {
                         approveRecord(id, normalized, linkToId)
                       }
                       onReject={rejectRecord}
-                      onDraft={(id) => {
-                        const n = records.map((r) =>
-                          r.id === id ? { ...r, status: "Draft" as const } : r,
-                        );
-                        setRecords(n);
-                        persist("records", n);
-                        notify("Saved as draft");
-                      }}
+                      onDraft={draftRecord}
                     />
                   ) : (
                     <Empty text="Select a source record to inspect." />
@@ -1439,8 +1355,7 @@ function App() {
                     <tr>
                       <th>OPPORTUNITY</th>
                       <th>SOURCE</th>
-                      <th>VERIFICATION</th>
-                      <th>LAST VERIFIED</th>
+                      <th>REVIEW</th>
                       <th>PUBLICATION</th>
                       <th>DEADLINE</th>
                       <th></th>
@@ -1472,76 +1387,17 @@ function App() {
                             </div>
                           </td>
                           <td>{j.source}</td>
+                          <td><span className="verify-toggle verified">Approved</span></td>
                           <td>
-                            <button
-                              className={
-                                j.verified
-                                  ? "verify-toggle verified"
-                                  : "verify-toggle unverified"
-                              }
-                              onClick={() => {
-                                const n = jobs.map((x) =>
-                                  x.id === j.id
-                                    ? {
-                                        ...x,
-                                        verified: !x.verified,
-                                        lastVerified: !x.verified
-                                          ? localDateString()
-                                          : undefined,
-                                        published: x.verified
-                                          ? false
-                                          : x.published,
-                                      }
-                                    : x,
-                                );
-                                setJobs(n);
-                                persist("jobs", n);
-                                notify(
-                                  j.verified
-                                    ? "Verification removed; listing moved to draft"
-                                    : "Opportunity verified",
-                                );
-                              }}
-                            >
-                              {j.verified ? "Verified" : "Needs verification"}
-                            </button>
-                          </td>
-                          <td>
-                            {j.verified && j.lastVerified
-                              ? new Date(j.lastVerified).toLocaleDateString(
-                                  "en-IN",
-                                  { day: "numeric", month: "short" },
-                                )
-                              : "N/A"}
-                          </td>
-                          <td>
-                            <button
-                              className={`publish-toggle ${j.published ? "on" : ""}`}
-                              disabled={!j.verified}
-                              onClick={() => {
-                                if (!j.verified) {
-                                  notify(
-                                    "Verify this listing before publishing",
-                                  );
-                                  return;
-                                }
-                                const n = jobs.map((x) =>
-                                  x.id === j.id
-                                    ? { ...x, published: !x.published }
-                                    : x,
-                                );
-                                setJobs(n);
-                                persist("jobs", n);
-                              }}
-                            >
+                            <span className={`publish-toggle ${j.published ? "on" : ""}`}>
                               {j.published ? "Published" : "Draft"}
-                            </button>
+                            </span>
                           </td>
                           <td>
-                            {new Date(j.deadline).toLocaleDateString("en-IN", {
+                            {j.deadline ? new Date(j.deadline).toLocaleDateString("en-IN", {
                               day: "numeric",
                               month: "short",
-                            })}
+                            }) : "Not listed"}
                           </td>
                           <td>
                             <div className="row-actions">
@@ -1564,24 +1420,8 @@ function App() {
                               </button>
                               <button
                                 className="icon-button"
-                                title="Revision history"
-                                onClick={() => setHistoryJobId(j.id)}
-                              >
-                                <History />
-                              </button>
-                              <button
-                                className="icon-button"
                                 title="Archive opportunity"
-                                onClick={() => {
-                                  const n = jobs.map((x) =>
-                                    x.id === j.id
-                                      ? { ...x, published: false }
-                                      : x,
-                                  );
-                                  setJobs(n);
-                                  persist("jobs", n);
-                                  notify("Opportunity archived");
-                                }}
+                                onClick={() => void archiveOpportunity(j.id)}
                               >
                                 <MoreHorizontal />
                               </button>
@@ -1600,8 +1440,7 @@ function App() {
                 <div>
                   <h1>Source registry</h1>
                   <p className="subhead">
-                    Manage simulated providers. No external scraping is
-                    performed.
+                    Greenhouse uses a server-side, configured employer board feed. Other listed providers remain simulated.
                   </p>
                 </div>
                 <button
@@ -1610,23 +1449,24 @@ function App() {
                   disabled={ingesting}
                 >
                   <Activity />
-                  {ingesting ? "Running…" : "Run demo ingestion"}
+                    {ingesting ? "Syncing…" : "Sync configured boards"}
                 </button>
               </div>
+              <div className="page-head">
+                <p className="subhead">Fetch configured, access-approved employer boards into the review queue.</p>
+                <span className="source-count-note">{configuredBoards} configured · {records.filter((r) => r.status === "Pending").length} pending review</span>
+              </div>
               <div className="source-table">
-                {sources.map((s, i) => {
-                  const count = records.filter((r) => r.source === s).length;
+                {sources.map((s) => {
+                  const count = records.filter((r) => r.source === s || r.source.startsWith(`${s} · `)).length;
+                  const connected = s === "Greenhouse" && configuredBoards > 0;
                   return (
                     <div className="source-row" key={s}>
                       <div className="source-logo large">{s[0]}</div>
                       <div className="source-info">
                         <strong>{s}</strong>
                         <span>
-                          {s === "Google Jobs discovery"
-                            ? "Discovery placeholder · simulated only"
-                            : i < 4
-                              ? "Job board provider · simulated"
-                              : "Admin-submitted source"}
+                          {connected ? "Employer board API · review required" : "Not connected"}
                         </span>
                       </div>
                       <span className="source-metric">
@@ -1636,27 +1476,15 @@ function App() {
                       <span className="source-metric">
                         {
                           records.filter(
-                            (r) => r.source === s && r.status === "Linked",
+                            (r) => (r.source === s || r.source.startsWith(`${s} · `)) && r.status === "Linked",
                           ).length
                         }
                         <small>accepted</small>
                       </span>
                       <span className="last-fetch">
-                        <Clock3 /> {count ? "Today" : "Never fetched"}
+                        <Clock3 /> {records.filter((r) => r.source === s || r.source.startsWith(`${s} · `)).sort((a,b) => b.lastSeen.localeCompare(a.lastSeen))[0]?.lastSeen || "No observations"}
                       </span>
-                      <button
-                        className={`switch ${enabled.includes(s) ? "enabled" : ""}`}
-                        aria-label={`Toggle ${s}`}
-                        onClick={() => {
-                          const n = enabled.includes(s)
-                            ? enabled.filter((x) => x !== s)
-                            : [...enabled, s];
-                          setEnabled(n);
-                          persist("sources", n);
-                        }}
-                      >
-                        <i />
-                      </button>
+                      <span className={`health-dot ${connected ? "ok" : "off"}`} aria-label={connected ? "Configured" : "Not connected"} />
                     </div>
                   );
                 })}
@@ -1689,8 +1517,8 @@ function App() {
               <div>
                 <h2>Import opportunity URL</h2>
                 <p>
-                  URL submission is simulated. Records stay in review until an
-                  admin validates the fields.
+                  The URL is stored in local PostgreSQL. Verify the role details
+                  before publishing the submission.
                 </p>
               </div>
               <button
@@ -1754,6 +1582,16 @@ function App() {
                   setRecordForm({ ...recordForm, company: e.target.value })
                 }
                 placeholder="Company name"
+              />
+            </label>
+            <label>
+              Employer listing URL
+              <input
+                type="url"
+                required
+                value={recordForm.url}
+                onChange={(e) => setRecordForm({ ...recordForm, url: e.target.value })}
+                placeholder="https://careers.company.com/jobs/123"
               />
             </label>
             <div className="form-row">
@@ -1832,7 +1670,7 @@ function App() {
             <div className="modal-head">
               <div>
                 <h2>Edit opportunity</h2>
-                <p>Changes create a revision snapshot.</p>
+                <p>Changes are saved to the local PostgreSQL catalogue.</p>
               </div>
               <button
                 className="icon-button"
@@ -1907,23 +1745,7 @@ function App() {
               </button>
               <button
                 className="button primary"
-                onClick={() => {
-                  const prev = revisions[editingJob.id] || [];
-                  const nextRevisions = {
-                    ...revisions,
-                    [editingJob.id]: [editingJob, ...prev],
-                  };
-                  setRevisions(nextRevisions);
-                  persist("revisions", nextRevisions);
-                  const updated = { ...editingJob, ...editForm };
-                  const next = jobs.map((x) =>
-                    x.id === updated.id ? updated : x,
-                  );
-                  setJobs(next);
-                  persist("jobs", next);
-                  setEditingJob(null);
-                  notify("Opportunity updated and revision saved");
-                }}
+                onClick={() => void saveOpportunity()}
               >
                 Save changes <Check />
               </button>
@@ -2209,7 +2031,7 @@ function LandingPage() {
             </div>
           </div>
           <div className="ingestion-story-footer">
-            <p><span className="prototype-indicator" />Architecture preview · this prototype uses local fixtures and fetches no external listings.</p>
+            <p><span className="prototype-indicator" />Local pilot · Greenhouse boards are fetched only after explicit configuration; no boards are enabled by default.</p>
             <Link to="/login?workspace=student">
               Explore the student workspace <ArrowRight aria-hidden="true" />
             </Link>
@@ -2367,8 +2189,8 @@ function JobRow({
           <button className="job-title" onClick={onOpen}>
             {job.title}
           </button>
-          <span className="verified">
-            <CheckCircle2 /> Verified
+          <span className={job.verified ? "verified" : "source-chip"}>
+            {job.verified ? <><CheckCircle2 /> Verified</> : "Employer source"}
           </span>
         </div>
         <div className="job-company">
@@ -2403,13 +2225,9 @@ function JobRow({
         <span className="match-label">MATCH</span>
         <strong className={score > 70 ? "high" : ""}>{score}%</strong>
         <span className="salary">{job.salary}</span>
-        <span className="deadline">
-          <Clock3 /> Closes{" "}
-          {new Date(job.deadline).toLocaleDateString("en-IN", {
-            day: "numeric",
-            month: "short",
-          })}
-        </span>
+        {job.deadline ? <span className="deadline">
+          <Clock3 /> Closes {new Date(job.deadline).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+        </span> : <span className="deadline">Deadline not listed</span>}
         <div className="job-actions">
           <button
             className={`save-button ${saved ? "saved" : ""}`}
@@ -2437,7 +2255,7 @@ function CompactJob({ job, onClick }: { job: Job; onClick: () => void }) {
         </span>
       </div>
       <div className="compact-date">
-        <b>
+        {job.deadline ? <><b>
           {new Date(job.deadline).toLocaleDateString("en-IN", {
             day: "numeric",
           })}
@@ -2446,7 +2264,7 @@ function CompactJob({ job, onClick }: { job: Job; onClick: () => void }) {
           {new Date(job.deadline).toLocaleDateString("en-IN", {
             month: "short",
           })}
-        </span>
+        </span></> : <span>Not listed</span>}
       </div>
     </button>
   );
@@ -2522,7 +2340,6 @@ function ReviewDetail({
         normalized.title.trim() &&
         normalized.company.trim() &&
         normalized.location.trim() &&
-        normalized.deadline &&
         ["http:", "https:"].includes(url.protocol),
       );
     } catch {
@@ -2612,7 +2429,7 @@ function ReviewDetail({
             />
           </label>
           <label>
-            Application deadline
+            Application deadline (leave blank if unknown)
             <input
               type="date"
               value={normalized.deadline}
@@ -2994,11 +2811,11 @@ function OpportunityDetail({
           <div>
             <small>Application deadline</small>
             <strong>
-              {new Date(j.deadline).toLocaleDateString("en-IN", {
+              {j.deadline ? new Date(j.deadline).toLocaleDateString("en-IN", {
                 day: "numeric",
                 month: "long",
                 year: "numeric",
-              })}
+              }) : "Not listed by employer"}
             </strong>
           </div>
           <div>
@@ -3103,10 +2920,10 @@ function Applications({
                   <div className="application-date">
                     <small>Deadline</small>
                     <strong>
-                      {new Date(j.deadline).toLocaleDateString("en-IN", {
+                      {j.deadline ? new Date(j.deadline).toLocaleDateString("en-IN", {
                         day: "numeric",
                         month: "short",
-                      })}
+                      }) : "Not listed"}
                     </strong>
                   </div>
                 </div>
