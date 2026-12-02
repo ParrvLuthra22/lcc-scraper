@@ -37,3 +37,9 @@ Login is a demo flow and does not authenticate. Greenhouse ingestion requires ex
 - Keep application records private to a student in a future connected backend; local storage is not adequate for real personal data.
 - Do not auto-merge fuzzy duplicate candidates or close listings on failed/partial runs.
 - Review `AGENTS.md` and `context/README.md` before modifying the project.
+
+- **2026-12-02 — Local Greenhouse showcase.** Added a separate demonstration route with fictional board postings, persistent review and approval, and repeated syncs using the Greenhouse collection path. Real board configuration is independent.
+
+- **Administrator presentation:** the local board can now feed the full admin and student workflows under `/demo`, with isolated browser state and the showcase database.
+
+- **2026-12-02 — Portal layout refinement.** Improved header spacing, source registry controls, dashboard cards, and long review queues on desktop and phone.

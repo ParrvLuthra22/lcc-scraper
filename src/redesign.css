@@ -4138,3 +4138,75 @@ html.public-page body {
   .public-hero-visual { width: min(100%, 360px); height: 190px; }
   .public-hero-word { font-size: clamp(108px, 32vw, 160px); }
 }
+
+.showcase-page { max-width: 54rem; margin: 0 auto; padding: clamp(1rem, 4vw, 3rem); }
+.showcase-page > a { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; }
+.showcase-page h1, .showcase-page section { margin-top: 1.5rem; }
+.showcase-page p { margin: .65rem 0 1rem; }
+.showcase-page .panel { padding: 1rem; margin: .75rem 0; }
+
+.showcase-page h1 { font-size: clamp(1.75rem, 4vw, 2.5rem); font-weight: 650; }
+.showcase-page h2 { font-size: 1.35rem; font-weight: 650; }
+.showcase-page h3 { font-size: 1.1rem; font-weight: 600; }
+.showcase-page .button.primary { background: var(--blue); color: white; }
+
+/* Shared portal layout */
+.app .main { background: #f8fafd; min-height: 100vh; }
+.app .content { max-width: 1480px; margin-inline: auto; padding-inline: clamp(18px, 2.4vw, 40px); }
+.app .crumb, .app .top-actions { white-space: nowrap; }
+.app .crumb strong { color: var(--ink); font-weight: 650; }
+.app .top-actions { flex-shrink: 0; }
+.app .backend-status {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px;
+  padding: 12px 16px; margin-bottom: 24px; border: 1px solid #dae5f2;
+  border-radius: var(--radius-panel); background: #eff5fc; color: #324d70;
+}
+.backend-status > svg { width: 18px; height: 18px; flex: none; }
+.backend-status > div { flex: 1 1 200px; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; }
+.backend-status strong { font-weight: 650; }
+.backend-status span { font-size: 12px; }
+.app :is(.welcome-row,.page-head,.section-heading,.panel-head,.review-item-top,.review-actions) { flex-wrap: wrap; gap: 12px; align-items: center; }
+.app :is(.page-head,.welcome-row) > div:first-child { flex: 1 1 230px; min-width: 0; }
+.app :is(.page-head,.welcome-row) h1 { line-height: 1.17; font-size: clamp(24px,2.2vw,32px); }
+.app :is(.button.primary,.small-primary,.rail-primary) { background: var(--blue-dark); color: white; }
+.app :is(.button.primary,.small-primary,.rail-primary):hover { background: #064eac; }
+.registry-toolbar, .registry-toolbar div, .registry-toolbar a { display: flex; align-items: center; flex-wrap: wrap; }
+.registry-toolbar { gap: 8px 20px; justify-content: space-between; margin-bottom: 12px; color: #516176; }
+.registry-toolbar div { gap: 16px; }
+.registry-toolbar a { gap: 6px; min-height: 44px; color: var(--blue-dark); font-weight: 600; }
+.app .source-metric small { font-family: inherit; font-size: 11px; }
+.app .section-block .job-list {
+  grid-auto-flow: row; grid-auto-columns: auto;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  overflow: visible; scroll-snap-type: none;
+}
+.app .job-row :is(.job-title,.job-company), .app .data-field { overflow-wrap: anywhere; }
+.app .job-row :is(.job-title-row,.job-explain) { flex-wrap: wrap; }
+.app .section-block .job-list .eligibility { color: #76500d; }
+.app .section-block .job-list .eligibility.good { color: #186147; }
+.app .review-list { max-height: min(72vh, 780px); overflow-y: auto; }
+@media (min-width: 761px) and (max-width: 1100px) {
+  .topbar .live, .topbar .role-control > span { display: none; }
+  .app .review-columns { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .app .topbar { padding-inline: 64px 16px; }
+  .app .crumb { max-width: none; font-size: 13px; }
+  .app .crumb-workspace, .app .crumb > svg { display: none; }
+  .workspace-sidebar-mobile-toggle { top: 6px; width: 44px; height: 44px; }
+  .workspace-sidebar.is-mobile-open { padding-top: 62px; }
+  .app .main { padding-bottom: 0; }
+  .app .content { padding-top: 20px; }
+  .app .review-list { display: block; max-height: 32vh; overflow: auto; max-width: 100%; }
+  .app .review-item { min-width: 0; border-bottom: 1px solid var(--line); }
+  .app .source-row { display: grid; grid-template-columns: 36px 1fr 1fr auto; gap: 7px 12px; padding: 14px; }
+  .source-row .source-info { grid-column: 2 / 4; }
+  .source-row .source-info span { max-width: none; }
+  .source-row .source-metric { grid-row: 2; width: auto; }
+  .source-row .source-metric:nth-child(3) { grid-column: 2; }
+  .source-row .source-metric:nth-child(4) { grid-column: 3; }
+  .source-row .source-metric small { display: inline; margin-left: 4px; }
+  .source-row .health-dot { grid-row: 1; grid-column: 4; }
+  .source-row .last-fetch { grid-row: 3; grid-column: 2 / -1; width: auto; font-size: 11px; }
+  .app .section-block .job-list { grid-template-columns: 1fr; }
+}

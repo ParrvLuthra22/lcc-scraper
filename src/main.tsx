@@ -55,13 +55,18 @@ import "./style.css";
 import "./redesign.css";
 import { Button } from "./components/ui/button";
 import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
-const load = demoRepository.read;
+import { Showcase } from "./Showcase";
+const presentation = /^\/demo(?:\/|$)/.test(window.location.pathname);
+const storageKey = (key: string) => presentation ? "presentation-" + key : key;
+const load = <T,>(key: string, fallback: T) => demoRepository.read(storageKey(key), fallback);
+const portalRequest = (path: string, options?: RequestInit) =>
+  fetch((presentation ? "/showcase-api" : "") + path, options);
 function App() {
   const [role, setRole] = useState<"student" | "admin">(
     load("lcc-role", "student"),
   );
   const [demoSession, setDemoSession] = useState(
-    load("lcc-demo-session", false),
+    load("lcc-demo-session", presentation),
   );
   const [studentId, setStudentId] = useState(load("lcc-student", "s1"));
   const [students, setStudents] = useState<Student[]>(
@@ -129,9 +134,9 @@ function App() {
   async function refreshBackend() {
     try {
       const [jobsResponse, recordsResponse, healthResponse] = await Promise.all([
-        fetch("/api/opportunities"),
-        fetch("/api/source-records"),
-        fetch("/api/health"),
+        portalRequest("/api/opportunities"),
+        portalRequest("/api/source-records"),
+        portalRequest("/api/health"),
       ]);
       if (!jobsResponse.ok || !recordsResponse.ok || !healthResponse.ok) throw new Error("Local API returned an error");
       const [jobsPayload, recordsPayload, healthPayload] = await Promise.all([jobsResponse.json(), recordsResponse.json(), healthResponse.json()]);
@@ -162,6 +167,11 @@ function App() {
   }
   useEffect(() => {
     void refreshBackend();
+    if (presentation) {
+      const refresh = () => { void refreshBackend(); };
+      window.addEventListener("focus", refresh);
+      return () => window.removeEventListener("focus", refresh);
+    }
   }, []);
   useEffect(() => {
     const publicPage = path === "/" || path === "/login";
@@ -179,11 +189,11 @@ function App() {
     const routeRole = path.startsWith("/admin") ? "admin" : "student";
     if (routeRole !== role) {
       setRole(routeRole);
-      localStorage.setItem("lcc-role", JSON.stringify(routeRole));
+      localStorage.setItem(storageKey("lcc-role"), JSON.stringify(routeRole));
     }
   }, [path, role, nav, demoSession]);
   const persist = (key: string, val: unknown) =>
-    localStorage.setItem("lcc-" + key, JSON.stringify(val));
+    localStorage.setItem(storageKey("lcc-" + key), JSON.stringify(val));
   const notify = (m: string) => {
     setToast(m);
     setTimeout(() => setToast(""), 2600);
@@ -218,7 +228,7 @@ function App() {
     nav(nextRole === "student" ? "/student" : "/admin");
   };
   const signOut = () => {
-    localStorage.removeItem("lcc-demo-session");
+    localStorage.removeItem(storageKey("lcc-demo-session"));
     setDemoSession(false);
     nav("/");
   };
@@ -280,7 +290,7 @@ function App() {
     const rec = records.find((r) => r.id === id);
     if (!rec) return;
     try {
-      const response = await fetch(`/api/source-records/${id}/approve`, {
+      const response = await portalRequest(`/api/source-records/${id}/approve`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: normalized?.title || rec.raw.title,
@@ -304,7 +314,7 @@ function App() {
     }
   }
   async function rejectRecord(id: string) {
-    const response = await fetch(`/api/source-records/${id}/reject`, { method: "POST" });
+    const response = await portalRequest(`/api/source-records/${id}/reject`, { method: "POST" });
     if (response.ok) {
       await refreshBackend();
       setReviewId(null);
@@ -312,7 +322,7 @@ function App() {
     } else notify("Could not update source record");
   }
   async function draftRecord(id: string) {
-    const response = await fetch(`/api/source-records/${id}/draft`, { method: "POST" });
+    const response = await portalRequest(`/api/source-records/${id}/draft`, { method: "POST" });
     if (response.ok) {
       await refreshBackend();
       notify("Saved as a local review draft");
@@ -321,7 +331,7 @@ function App() {
   async function ingest() {
     setIngesting(true);
     try {
-      const response = await fetch("/api/source-records/sync", { method: "POST" });
+      const response = await portalRequest("/api/source-records/sync", { method: "POST" });
       const result = await response.json();
       if (!response.ok) throw new Error(result.detail || "Source sync failed");
       await refreshBackend();
@@ -360,7 +370,7 @@ function App() {
       .split(".")[0]
       .replace(/[-_]/g, " ");
     try {
-      const response = await fetch("/api/source-records/manual", {
+      const response = await portalRequest("/api/source-records/manual", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: url.toString(), company }),
       });
@@ -382,7 +392,7 @@ function App() {
       return;
     }
     try {
-      const response = await fetch("/api/source-records/manual", {
+      const response = await portalRequest("/api/source-records/manual", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: recordForm.title, company: recordForm.company, location: recordForm.location,
@@ -404,7 +414,7 @@ function App() {
   async function saveOpportunity() {
     if (!editingJob) return;
     try {
-      const response = await fetch(`/api/opportunities/${editingJob.id}`, {
+      const response = await portalRequest(`/api/opportunities/${editingJob.id}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: editForm.title, company: editForm.company, location: editForm.location,
@@ -423,7 +433,7 @@ function App() {
   }
   async function archiveOpportunity(id: string) {
     try {
-      const response = await fetch(`/api/opportunities/${id}/archive`, { method: "POST" });
+      const response = await portalRequest(`/api/opportunities/${id}/archive`, { method: "POST" });
       const result = await response.json();
       if (!response.ok) throw new Error(result.detail || "Could not archive opportunity");
       await refreshBackend();
@@ -443,8 +453,9 @@ function App() {
       <main className="main">
         <header className="topbar">
           <div className="crumb">
-            {role === "admin" ? "Admin workspace" : "Student workspace"}
-            <ChevronRight />
+            <span className="crumb-workspace">{role === "admin" ? "Admin workspace" : "Student workspace"}</span>
+            <ChevronRight aria-hidden="true" />
+            <strong>
             {path === "/student"
               ? "Overview"
               : path === "/opportunities"
@@ -459,9 +470,10 @@ function App() {
                         ? "Overview"
                         : path === "/admin/review"
                           ? "Review queue"
+                          : path.startsWith("/opportunities/") ? "Role details"
                           : path === "/admin/opportunities"
                             ? "Opportunities"
-                            : "Sources"}
+                            : "Sources"}</strong>
           </div>
           <div className="top-actions">
             <div className={`live ${backendState === "offline" ? "offline" : ""}`}>
@@ -470,6 +482,7 @@ function App() {
             <div className="role-control">
               <span>View as</span>
               <select
+                aria-label="View as"
                 value={role}
                 onChange={(e) =>
                   setRoleTo(e.target.value as "student" | "admin")
@@ -487,6 +500,9 @@ function App() {
           </div>
         </header>
         <div className="content">
+          {presentation && <div className="backend-status"><BriefcaseBusiness />
+            <div><strong>Presentation workspace</strong><span>Fictional postings fetched from the local demo board.</span></div>
+          </div>}
           {backendState === "offline" && (
             <div className="backend-status" role="status">
               <AlertTriangle />
@@ -1440,7 +1456,7 @@ function App() {
                 <div>
                   <h1>Source registry</h1>
                   <p className="subhead">
-                    Greenhouse uses a server-side, configured employer board feed. Other listed providers remain simulated.
+                    {presentation ? "Fetch demo postings, then approve them in the review queue." : "Greenhouse uses a server-side, configured employer board feed. Other listed providers remain simulated."}
                   </p>
                 </div>
                 <button
@@ -1449,12 +1465,16 @@ function App() {
                   disabled={ingesting}
                 >
                   <Activity />
-                    {ingesting ? "Syncing…" : "Sync configured boards"}
+                    {ingesting ? "Syncing…" : presentation ? "Fetch demo postings" : "Sync configured boards"}
                 </button>
               </div>
-              <div className="page-head">
-                <p className="subhead">Fetch configured, access-approved employer boards into the review queue.</p>
-                <span className="source-count-note">{configuredBoards} configured · {records.filter((r) => r.status === "Pending").length} pending review</span>
+              <div className="registry-toolbar">
+                <span>{configuredBoards} configured · {records.filter((r) => r.status === "Pending").length} pending review</span>
+                <div>
+                  {presentation ? <a href="/showcase-api/boards/lcc-demo/jobs" target="_blank" rel="noreferrer">Source feed <ExternalLink size={14} /></a>
+                    : <a href="/demo/admin/sources">Presentation workspace</a>}
+                  <Link to="/admin/review">Review queue <ArrowRight size={14} /></Link>
+                </div>
               </div>
               <div className="source-table">
                 {sources.map((s) => {
@@ -1929,6 +1949,7 @@ function LandingPage() {
               <Link className="public-button public-button-glass" to="/login?workspace=admin">
                 LCC administrator
               </Link>
+              <a className="public-button public-button-glass" href="/demo/admin/sources">Try the posting demo</a>
             </div>
           </div>
           <div className="public-hero-visual" aria-hidden="true">
@@ -2942,10 +2963,15 @@ function Applications({
   );
 }
 
+function Entry() {
+  const { pathname } = useLocation();
+  return pathname === "/showcase" ? <Showcase /> : <App />;
+}
+
 const root = createRoot(document.getElementById("root")!);
 root.render(
-  <BrowserRouter>
-    <App />
+  <BrowserRouter basename={presentation ? "/demo" : "/"}>
+    <Entry />
   </BrowserRouter>,
 );
 

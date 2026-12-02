@@ -77,7 +77,7 @@ export function WorkspaceSidebar({
           },
           { path: "/admin/sources", label: "Sources", icon: Workflow },
         ];
-  const settingsPath = role === "student" ? "/profile" : "/admin/sources";
+  const settingsPath = "/profile";
 
   return (
     <>
@@ -148,7 +148,7 @@ export function WorkspaceSidebar({
         </nav>
 
         <div className="workspace-sidebar-footer">
-          <button
+          {role === "student" && <button
             className={`workspace-sidebar-link${path === settingsPath ? " is-active" : ""}`}
             type="button"
             onClick={() => navigate(settingsPath)}
@@ -159,7 +159,7 @@ export function WorkspaceSidebar({
           >
             <Settings aria-hidden="true" />
             <span className="workspace-sidebar-link-label">Settings</span>
-          </button>
+          </button>}
           <div className="workspace-sidebar-account">
             <span className="workspace-sidebar-avatar" aria-hidden="true">{role === "admin" ? "LC" : "ST"}</span>
             <span className="workspace-sidebar-account-copy">

@@ -39,6 +39,36 @@ services:
       db:
         condition: service_healthy
 
+  showcase-db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: lcc_showcase
+      POSTGRES_USER: showcase
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - showcase-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "showcase", "-d", "lcc_showcase"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  showcase:
+    build: ./backend
+    command: ["uvicorn", "showcase:app", "--host", "0.0.0.0", "--port", "8000"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://showcase:${POSTGRES_PASSWORD}@showcase-db:5432/lcc_showcase
+      RAW_ARCHIVE_DIR: /var/lib/lcc/showcase
+    volumes:
+      - showcase-archive:/var/lib/lcc/showcase
+    ports:
+      - "127.0.0.1:8002:8000"
+    depends_on:
+      showcase-db:
+        condition: service_healthy
+
   redis:
     image: redis:7-alpine
     profiles: ["queue"]
@@ -55,6 +85,7 @@ services:
     restart: unless-stopped
     environment:
       API_PROXY_TARGET: http://backend:8000
+      SHOWCASE_PROXY_TARGET: http://showcase:8000
     ports:
       - "127.0.0.1:5174:5173"
     depends_on:
@@ -64,3 +95,5 @@ services:
 volumes:
   lcc-postgres:
   lcc-redis:
+  showcase-postgres:
+  showcase-archive:

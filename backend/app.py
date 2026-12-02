@@ -261,6 +261,10 @@ async def sync_source_records() -> dict[str, Any]:
     boards = configured_boards()
     if not boards:
         raise HTTPException(status_code=503, detail="No Greenhouse boards configured. Set GREENHOUSE_ACCESS_CONFIRMED=true and GREENHOUSE_BOARDS=Company:board_token in .env.")
+    return await collect_boards(boards, "https://boards-api.greenhouse.io/v1/boards")
+
+
+async def collect_boards(boards: list[tuple[str, str]], board_root: str) -> dict[str, Any]:
     with db() as conn:
         run = conn.execute("INSERT INTO ingestion_runs(status) VALUES ('running') RETURNING id").fetchone()
         run_id = run["id"]
@@ -271,7 +275,7 @@ async def sync_source_records() -> dict[str, Any]:
         for company, token in boards:
             try:
                 response = await client.get(
-                    f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs",
+                    f"{board_root}/{token}/jobs",
                     params={"content": "true"}, headers={"Accept": "application/json"},
                 )
                 response.raise_for_status()

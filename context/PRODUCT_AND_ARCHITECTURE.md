@@ -48,3 +48,5 @@ The chosen direction is a clean white dashboard inspired by the supplied referen
 - `src/redesign.css` applies the shared LCC visual system and responsive refinements.
 - Prefer editing existing tokens and selectors over creating a competing styling system.
 
+
+Portal layouts use a light workspace canvas, grouped status messages, wrapping page actions, and responsive opportunity cards. The source registry groups feed and review links together. On phones the navigation toggle has dedicated header space and the review queue scrolls independently of the inspector.
